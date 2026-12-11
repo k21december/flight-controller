@@ -1,0 +1,11 @@
+build/
+.pio/
+.cache/
+sim/output/
+*.kicad_prl
+fp-info-cache
+~*
+*-backups/
+__pycache__/
+.vscode/
+.build/
