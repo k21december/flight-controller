@@ -17,7 +17,7 @@ Targets the design is aimed at:
 | U1 | ESP32-S3-WROOM-1 | The S3 has a single-precision FPU, native USB, and several UARTs, which fits a floating-point Kalman filter better than the RP2040 (Cortex-M0+, no FPU). One MCU keeps the board smaller. A Pico remains a reasonable later split for PIO motor timing. |
 | U2 | ICM-42688-P on SPI | Low-noise 6-axis IMU used on current flight-controller boards, with a 1 kHz data register and an interrupt pin. The MPU-6050 is the other common student part; it is older, I2C-only, and often counterfeit, so it was not used. |
 | U3 | u-blox NEO-M8N | Common 3.3 V module with UART, NMEA, and UBX. Navigation rate up to 10 Hz is enough for the correction step. The NEO-M9N is a newer drop-in candidate electrically, but this sheet and footprint are the NEO-M8N land pattern. Confirm the pinout before substituting. |
-| U4 | TLV62569DBV | 2 A synchronous buck in SOT-23-5. The board is specified for a **2S LiPo (6.0–8.4 V)** because a buck-only stage cannot make 3.3 V from a sagging 1S pack. Feedback is 453 kΩ / 100 kΩ, about 3.32 V. |
+| U4 | TPS62160DGK | 1 A synchronous buck, 3–17 V input, VSSOP-8. The board is specified for a **2S LiPo (6.0–8.4 V)** because a buck-only stage cannot make 3.3 V from a sagging 1S pack. Revision A used a TLV62569, which is rated for 5.5 V input and would have been damaged by 8.4 V. ERC could not catch that; the design review did (`hardware/DESIGN_REVIEW.md`). Feedback is 316 kΩ / 100 kΩ on a 0.8 V reference, 3.33 V. It runs at 100% duty, so USB-only power (about 4.5 V after the diode) still regulates. |
 | D1, D2 | SS14 | Schottky diode-OR of the pack and USB VBUS into the buck, so the bench supply and the flight pack can be connected one at a time. |
 | J1 | JST PH, 2 pin | Battery input. |
 | J2 | USB-C receptacle (USB 2.0, 16 pin) | Native USB on GPIO19/GPIO20 for programming and debug. CC1 and CC2 each have 5.1 kΩ to ground. |
@@ -83,11 +83,12 @@ pio run -e esp32-s3-devkitc-1
 
 `platformio.ini` targets `esp32-s3-devkitc-1` and the Arduino framework. CI (`.github/workflows/ci.yml`) builds the desktop tests only.
 
-KiCad 9.0.9 was used for the board. Regenerate the schematic or the placed board with:
+KiCad 9.0.9 generated revision A. The generators `hardware/tools/build_hardware.py` and `build_pcb.py` created revision A and are now frozen: **do not re-run them**, because they would overwrite the reviewed edits. From revision A.1 on, the KiCad files are the source of truth and are edited through KiCad or the `kicad-sch`/`kicad-pcb` MCP tools.
+
+Check the schematic (exits non-zero on any ERC error):
 
 ```bash
-python3 hardware/tools/build_hardware.py
-python3 hardware/tools/build_pcb.py
+bash hardware/check_erc.sh
 ```
 
 The project libraries are `hardware/kicad/sym-lib-table` and `fp-lib-table`. ERC needs those tables so the embedded symbols resolve.
@@ -132,11 +133,13 @@ No 50 Hz claim is made. Nothing in this repo was timed on an ESP32 or a Pico.
 
 Tool: KiCad 9.0.9 (`kicad-cli`).
 
-Schematic ERC (`kicad-cli sch erc --severity-all`), report `hardware/kicad/erc.rpt`:
+Schematic ERC (`kicad-cli sch erc --severity-all`), report `hardware/kicad/erc.rpt`, after the revision A.1 design review:
 
 ```
 ** ERC messages: 0  Errors 0  Warnings 0
 ```
+
+Revision A was also ERC-clean but had a real error (a 5.5 V buck on a 2S pack) plus two datasheet-level issues (NEO-M8N VDD_USB, IMU decoupling). `hardware/DESIGN_REVIEW.md` lists every check with netlist evidence, the fixes, and the items left for a human decision. The BOM with MPNs is `hardware/out/bom.csv`, and every MPN is tagged `VERIFY` until it has been checked against a datasheet.
 
 PCB DRC (`kicad-cli pcb drc --severity-all`) on the placed and partially routed board, report `hardware/kicad/drc.rpt`:
 
