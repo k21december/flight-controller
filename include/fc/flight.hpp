@@ -3,7 +3,7 @@
 #include "fc/controller.hpp"
 #include "fc/geodesy.hpp"
 #include "fc/gps.hpp"
-#include "fc/kalman.hpp"
+#include "fc/ekf.hpp"
 
 namespace fc {
 
@@ -46,16 +46,15 @@ struct FlightOutput {
 };
 
 // One portable step used by the ESP32-S3 loop and by the desktop simulation.
-// IMU samples predict. A GPS fix corrects. The PID runs on its own period.
+// IMU samples predict the EKF once the first GPS fix has set the origin.
+// A GPS fix corrects. The PID runs on its own period.
 struct FlightState {
-    AttitudeEstimator attitude;
-    PositionKalman kalman;
+    ErrorStateEkf ekf;  // config lives in ekf.config()
     Pilot pilot;
     VehicleConfig vehicle;
     PilotGains gains;
-    KalmanConfig kalman_cfg;
-    AttitudeConfig attitude_cfg;
     Vec3 last_gyro;
+    Vec3 last_accel;  // used to align roll/pitch at the first GPS fix
     bool home_set;
     Lla home;
 

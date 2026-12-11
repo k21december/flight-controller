@@ -75,28 +75,36 @@ struct PilotGains {
           max_descent_accel(1.5f) {}
 };
 
-// Process-noise PSD and GPS variances are parameters. The defaults below are
-// matched to the noise model in sim/simulate.cpp so the desktop run is a
-// consistent filter. Revising them from flight logs is future work.
-struct KalmanConfig {
-    float q_accel;
-    float r_horiz;
-    float r_vert;
-    float gate;
-    float p0_vel;
+// Error-state EKF noise and initial uncertainty. Densities are continuous-time
+// (per sqrt(s)); predict() multiplies by dt. Values are tuned against the
+// noise model in sim/simulate.cpp, not flight logs.
+struct EkfConfig {
+    float accel_noise;       // m/s^2/sqrt(Hz)
+    float gyro_noise;        // rad/s/sqrt(Hz)
+    float accel_bias_rw;     // m/s^3/sqrt(Hz)
+    float gyro_bias_rw;      // rad/s^2/sqrt(Hz)
+    float sigma0_pos;        // m
+    float sigma0_vel;        // m/s
+    float sigma0_att;        // rad, roll/pitch/yaw error after accel alignment
+    float sigma0_accel_bias; // m/s^2
+    float sigma0_gyro_bias;  // rad/s
+    float gps_sigma_ne;      // m
+    float gps_sigma_d;       // m
+    float gate_chi2;         // Mahalanobis^2 threshold, chi-square with 3 dof
 
-    KalmanConfig()
-        : q_accel(0.20f), r_horiz(1.44f), r_vert(6.25f), gate(100.f), p0_vel(1.0f) {}
-};
-
-struct AttitudeConfig {
-    float accel_gain;
-    float accel_gate;
-
-    // Slow tilt correction. A tight |‖f‖-g| gate leaves real acceleration to the
-    // gyro and the position filter; otherwise the correction eats horizontal
-    // specific force and the velocity prediction goes blind.
-    AttitudeConfig() : accel_gain(0.20f), accel_gate(0.30f) {}
+    EkfConfig()
+        : accel_noise(0.01f),       // ~3x the sim's 0.05 m/s^2 @ 200 Hz (0.0035): covers sampling/linearization error
+          gyro_noise(5e-4f),         // ~3.5x the sim's 0.002 rad/s @ 200 Hz (1.4e-4), same reason
+          accel_bias_rw(1e-3f),      // lets b_a move slowly; 10x up or down changed sim max dropout error < 0.1 m
+          gyro_bias_rw(1e-5f),       // same, for b_g
+          sigma0_pos(1.5f),          // first fix sets the origin, so position starts at about GPS noise
+          sigma0_vel(0.5f),          // lock is taken near hover/rest
+          sigma0_att(0.02f),         // ~1 deg: accel alignment error from bias plus vibration
+          sigma0_accel_bias(0.1f),   // 3x the largest sim bias (0.04 m/s^2)
+          sigma0_gyro_bias(0.005f),  // 5x the largest sim bias (0.001 rad/s)
+          gps_sigma_ne(1.2f),        // sim GPS noise; a real receiver should use its hAcc/vAcc
+          gps_sigma_d(2.5f),
+          gate_chi2(16.27f) {}       // chi2(3) 99.9%. 11.34 (99%) rejected 2 good sim fixes and lost 1.6 m altitude
 };
 
 // Scheduler constants for the ESP32-S3 firmware. These are targets written

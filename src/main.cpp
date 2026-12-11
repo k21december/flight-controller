@@ -196,7 +196,7 @@ void loop() {
     uint32_t ms = millis();
     bool gps_fresh = g_last_gps_ms != 0 && (ms - g_last_gps_ms) < 500;
     digitalWrite(fc::BoardPins::led, gps_fresh ? HIGH : ((ms / 200) % 2 == 0 ? HIGH : LOW));
-    if (ms - g_last_print_ms >= 500 && g_flight.kalman.initialized()) {
+    if (ms - g_last_print_ms >= 500 && g_flight.ekf.initialized()) {
         g_last_print_ms = ms;
         Serial.printf("ned %.2f %.2f %.2f  rpy %.1f %.1f %.1f  %s\n", output.position_ned.x,
                       output.position_ned.y, output.position_ned.z, output.roll * 180.f / fc::kPi,

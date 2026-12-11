@@ -112,40 +112,27 @@ double rms(const std::vector<double>& err2) {
     return std::sqrt(sum / static_cast<double>(err2.size()));
 }
 
-void benchEstimator(double& predict_hz, double& imu_step_hz) {
-    fc::KalmanConfig cfg;
-    fc::PositionKalman kf;
-    kf.initialize(fc::Vec3(), cfg);
-    fc::Vec3 specific(0.05f, -0.02f, -fc::kGravity);
+void benchEstimator(double& predict_hz, double& update_hz) {
+    fc::ErrorStateEkf ekf;
+    ekf.initialize(fc::Vec3(), fc::Quat());
+    const fc::Vec3 accel(0.02f, -0.01f, -fc::kGravity);
+    const fc::Vec3 gyro(0.001f, -0.001f, 0.002f);
     const int n = 200000;
     auto t0 = std::chrono::steady_clock::now();
     for (int i = 0; i < n; ++i) {
-        kf.predict(specific, 0.005f, cfg);
+        ekf.predict(accel, gyro, 0.005f);
     }
     auto t1 = std::chrono::steady_clock::now();
-    double sec = std::chrono::duration<double>(t1 - t0).count();
-    predict_hz = static_cast<double>(n) / sec;
+    predict_hz = static_cast<double>(n) / std::chrono::duration<double>(t1 - t0).count();
 
-    fc::FlightState state;
-    fc::GpsFix fix;
-    fix.valid = true;
-    fix.lat_deg = 42.3398;
-    fix.lon_deg = -71.0892;
-    fix.alt_m = 28.f;
-    fc::FlightInput init;
-    init.gps = &fix;
-    fc::flightStep(state, init);
-    fc::AttitudeConfig acfg;
+    const int m = 20000;
     auto t2 = std::chrono::steady_clock::now();
-    for (int i = 0; i < n; ++i) {
-        state.attitude.update(fc::Vec3(0.001f, -0.001f, 0.002f), fc::Vec3(0.02f, -0.01f, -fc::kGravity),
-                              0.005f, acfg);
-        fc::Vec3 f_ned = state.attitude.rotateBodyToNed(fc::Vec3(0.02f, -0.01f, -fc::kGravity));
-        state.kalman.predict(f_ned, 0.005f, cfg);
+    for (int i = 0; i < m; ++i) {
+        ekf.predict(accel, gyro, 0.005f);
+        ekf.updatePosition(ekf.state().p, 1.2f, 2.5f);
     }
     auto t3 = std::chrono::steady_clock::now();
-    double sec2 = std::chrono::duration<double>(t3 - t2).count();
-    imu_step_hz = static_cast<double>(n) / sec2;
+    update_hz = static_cast<double>(m) / std::chrono::duration<double>(t3 - t2).count();
 }
 
 }  // namespace
@@ -338,8 +325,8 @@ int main(int argc, char** argv) {
     double sim_wall_s = std::chrono::duration<double>(t_wall1 - t_wall0).count();
 
     double predict_hz = 0.0;
-    double imu_step_hz = 0.0;
-    benchEstimator(predict_hz, imu_step_hz);
+    double update_hz = 0.0;
+    benchEstimator(predict_hz, update_hz);
 
     double rms_fused_gps = rms(fused_at_gps);
     double rms_raw_gps = rms(gps_at_gps);
@@ -375,8 +362,8 @@ int main(int argc, char** argv) {
     };
     std::printf("simulation_label desktop_closed_loop\n");
     metrics << "simulation_label desktop_closed_loop\n";
-    emit("desktop_kalman_predict_hz", predict_hz);
-    emit("desktop_imu_estimator_hz", imu_step_hz);
+    emit("desktop_ekf_predict_hz", predict_hz);
+    emit("desktop_ekf_predict_update_hz", update_hz);
     emit("sim_wall_s", sim_wall_s);
     emit("rms_pos_fused_at_gps_m", rms_fused_gps);
     emit("rms_pos_raw_gps_m", rms_raw_gps);
@@ -408,6 +395,8 @@ int main(int argc, char** argv) {
     check(gps_accepted > 100, "GPS updates were accepted outside the dropout");
     check(rms_fused_gps < rms_raw_gps, "fused position RMS beat raw GPS at GPS epochs");
     check(rms_fused_drop < 12.0, "dropout coast stayed bounded");
+    // 15.7 m was the old linear filter without bias states; the ESKF must beat it.
+    check(max_drop < 15.7, "max dropout position error beat the old filter's 15.7 m");
     check(rms_track < 9.0, "closed-loop tracking RMS stayed bounded");
     check(rms_track_before < 3.0, "tracking before the dropout stayed bounded");
     check(predict_hz > 1000.0, "desktop predict benchmark ran");

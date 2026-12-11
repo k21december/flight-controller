@@ -1,9 +1,17 @@
 #pragma once
 
-#include "fc/attitude.hpp"
+#include "fc/config.hpp"
 #include "fc/pid.hpp"
 
 namespace fc {
+
+// Small-angle attitude error, radians, in the estimated body frame.
+// Driving this error to zero with a positive body rate takes q_est to q_des.
+Vec3 attitudeError(const Quat& q_est, const Quat& q_des);
+
+// Desired body-to-NED attitude from a NED acceleration command and a yaw.
+// Positive pitch is nose-up. Forward acceleration commands nose-down.
+Quat desiredAttitude(const Vec3& a_cmd_ned, float yaw, float gravity);
 
 struct Estimate {
     Vec3 position_ned;

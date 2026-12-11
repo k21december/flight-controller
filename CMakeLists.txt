@@ -8,8 +8,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(fc
     src/types.cpp
     src/pid.cpp
-    src/attitude.cpp
-    src/kalman.cpp
+    src/ekf.cpp
     src/gps.cpp
     src/geodesy.cpp
     src/mixer.cpp

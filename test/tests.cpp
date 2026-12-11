@@ -2,11 +2,11 @@
 #include <cstdio>
 #include <cstring>
 
-#include "fc/attitude.hpp"
+#include "fc/controller.hpp"
+#include "fc/ekf.hpp"
 #include "fc/geodesy.hpp"
 #include "fc/gps.hpp"
 #include "fc/icm42688.hpp"
-#include "fc/kalman.hpp"
 #include "fc/mixer.hpp"
 #include "fc/pid.hpp"
 
@@ -78,28 +78,9 @@ void testPid() {
     expect(spike > 5.f, "derivative responds to a rising error");
 }
 
-void testAttitude() {
-    fc::Vec3 level(0.f, 0.f, -fc::kGravity);
-    fc::AttitudeEstimator att;
-    att.alignFromAccel(level);
-    float roll = 1.f, pitch = 1.f, yaw = 1.f;
-    att.euler(roll, pitch, yaw);
-    expectNear(roll, 0.f, 1e-3f, "level align roll");
-    expectNear(pitch, 0.f, 1e-3f, "level align pitch");
-
-    fc::Quat truth = fc::quatFromEuler(0.f, 0.25f, 0.f);
-    fc::Vec3 f = truth.rotateInverse(fc::Vec3(0.f, 0.f, -fc::kGravity));
-    fc::AttitudeConfig cfg;
-    fc::AttitudeEstimator est;
-    est.alignFromAccel(level);
-    for (int n = 0; n < 2000; ++n) {
-        est.update(fc::Vec3(), f, 0.005f, cfg);
-    }
-    est.euler(roll, pitch, yaw);
-    expect(pitch > 0.1f && pitch < 0.4f, "accel correction raises a nose-up pitch estimate");
-
-    fc::Quat des = fc::desiredAttitude(fc::Vec3(2.f, 0.f, 0.f), 0.f, fc::kGravity);
+void testAttitudeHelpers() {
     float r = 0.f, p = 0.f, y = 0.f;
+    fc::Quat des = fc::desiredAttitude(fc::Vec3(2.f, 0.f, 0.f), 0.f, fc::kGravity);
     fc::eulerFromQuat(des, r, p, y);
     expect(p < -0.05f, "north accel commands nose-down pitch");
     expectNear(r, 0.f, 0.02f, "north accel leaves roll near zero");
@@ -113,60 +94,240 @@ void testAttitude() {
     fc::Vec3 err = fc::attitudeError(ident, rolled);
     expect(err.x > 0.1f, "positive roll error");
     expectNear(err.y, 0.f, 0.02f, "roll error stays off pitch");
+
+    fc::Quat tilt = fc::tiltFromAccel(fc::quatFromEuler(0.1f, -0.2f, 0.f).rotateInverse(fc::Vec3(0.f, 0.f, -fc::kGravity)));
+    fc::eulerFromQuat(tilt, r, p, y);
+    expectNear(r, 0.1f, 1e-4f, "tilt alignment roll");
+    expectNear(p, -0.2f, 1e-4f, "tilt alignment pitch");
 }
 
-void testKalman() {
-    fc::KalmanConfig cfg;
-    cfg.gate = 100.f;
-    fc::PositionKalman kf;
-    kf.initialize(fc::Vec3(), cfg);
-    kf.setState(fc::Vec3(), fc::Vec3(1.f, 0.f, 0.f));
-    kf.setCovarianceDiag(0.f, 0.f);
-    fc::KalmanConfig quiet = cfg;
-    quiet.q_accel = 0.f;
-    kf.predict(fc::Vec3(0.f, 0.f, -fc::kGravity), 0.5f, quiet);
-    expectNear(kf.position().x, 0.5f, 1e-4f, "constant velocity predict");
-    expectNear(kf.velocity().x, 1.f, 1e-4f, "velocity unchanged with zero accel");
-
-    kf.setState(fc::Vec3(), fc::Vec3(1.f, 0.f, 0.f));
-    kf.predict(fc::Vec3(2.f, 0.f, -fc::kGravity), 0.5f, quiet);
-    expectNear(kf.velocity().x, 2.f, 1e-3f, "accel updates velocity");
-    expectNear(kf.position().x, 0.75f, 1e-3f, "trapezoid position update");
-
-    kf.setState(fc::Vec3(), fc::Vec3());
-    kf.setCovarianceDiag(4.f, 1.f);
-    fc::KalmanConfig analytic = cfg;
-    analytic.r_horiz = 1.f;
-    analytic.r_vert = 1.f;
-    analytic.gate = 1000.f;
-    expect(kf.updateGps(fc::Vec3(1.f, 0.f, 0.f), analytic), "analytic update accepted");
-    expectNear(kf.position().x, 0.8f, 1e-3f, "kalman gain 0.8");
-    expectNear(kf.position().y, 0.f, 1e-4f, "other axes stay put");
-    expectNear(kf.covariance(0, 0), 0.8f, 1e-3f, "joseph position variance");
-    expect(kf.symmetric(1e-5f), "covariance stays symmetric");
-
-    fc::PositionKalman coast;
-    coast.initialize(fc::Vec3(), cfg);
-    coast.setCovarianceDiag(0.01f, 0.01f);
-    float trace0 = coast.trace();
-    fc::KalmanConfig noisy = cfg;
-    noisy.q_accel = 0.5f;
-    for (int n = 0; n < 50; ++n) {
-        coast.predict(fc::Vec3(0.f, 0.f, -fc::kGravity), 0.01f, noisy);
+struct TestRng {
+    uint32_t state;
+    explicit TestRng(uint32_t seed) : state(seed) {}
+    float uniform() {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        return static_cast<float>(state >> 8) * (1.f / 16777216.f);
     }
-    expect(coast.trace() > trace0 + 0.01f, "covariance grows while coasting");
-    expectNear(coast.position().x, 0.f, 1e-3f, "coast holds position with zero velocity");
+    float gaussian() {
+        float u1 = uniform();
+        if (u1 < 1e-6f) {
+            u1 = 1e-6f;
+        }
+        return std::sqrt(-2.f * std::log(u1)) * std::cos(2.f * fc::kPi * uniform());
+    }
+    fc::Vec3 gaussian3(float sigma) { return fc::Vec3(gaussian(), gaussian(), gaussian()) * sigma; }
+};
 
-    fc::PositionKalman gate;
-    gate.initialize(fc::Vec3(), cfg);
-    gate.setState(fc::Vec3(), fc::Vec3());
-    gate.setCovarianceDiag(cfg.r_horiz, 1.f);
-    fc::Vec3 before = gate.position();
-    float trace_before = gate.trace();
-    expect(!gate.updateGps(fc::Vec3(100.f, 0.f, 0.f), cfg), "outlier is rejected");
-    expectNear(gate.position().x, before.x, 1e-5f, "rejected fix does not move the state");
-    expectNear(gate.trace(), trace_before, 1e-4f, "rejected fix does not change covariance");
-    expect(gate.rejected() == 1, "rejection counter");
+// Error between two nominal states as a 15-vector: b (-) a, attitude as 2*vec(a^-1 b).
+void nominalDiff(const fc::EkfNominal& a, const fc::EkfNominal& b, float out[fc::kEkfN]) {
+    const fc::Vec3 d[5] = {b.p - a.p, b.v - a.v, fc::Vec3(), b.accel_bias - a.accel_bias, b.gyro_bias - a.gyro_bias};
+    for (int k = 0; k < 5; ++k) {
+        for (int i = 0; i < 3; ++i) {
+            out[3 * k + i] = d[k][i];
+        }
+    }
+    fc::Quat e = a.q.conjugate() * b.q;
+    float s = e.w < 0.f ? -2.f : 2.f;
+    out[fc::kIdxTheta] = s * e.x;
+    out[fc::kIdxTheta + 1] = s * e.y;
+    out[fc::kIdxTheta + 2] = s * e.z;
+}
+
+// 1. Analytic F against a central difference of the nominal propagation.
+void testEkfJacobian() {
+    fc::EkfNominal x;
+    x.p = fc::Vec3(1.f, -2.f, 0.5f);
+    x.v = fc::Vec3(2.f, -1.f, 0.3f);
+    x.q = fc::quatFromEuler(0.3f, -0.2f, 1.1f);
+    x.accel_bias = fc::Vec3(0.2f, -0.1f, 0.15f);
+    x.gyro_bias = fc::Vec3(0.02f, -0.03f, 0.01f);
+    const fc::Vec3 accel(1.5f, -0.8f, -9.f);
+    const fc::Vec3 gyro(0.6f, -0.4f, 0.9f);
+    const float dt = 0.01f;
+
+    static fc::Mat<fc::kEkfN, fc::kEkfN> F;
+    fc::ekfTransition(x, accel, gyro, dt, F);
+    fc::EkfNominal ref = x;
+    fc::ekfPropagateNominal(ref, accel, gyro, dt);
+
+    const float eps = 1e-2f;
+    float max_diff = 0.f;
+    for (int j = 0; j < fc::kEkfN; ++j) {
+        float dx[fc::kEkfN] = {};
+        fc::EkfNominal plus = x;
+        fc::EkfNominal minus = x;
+        dx[j] = eps;
+        fc::ekfInject(plus, dx);
+        dx[j] = -eps;
+        fc::ekfInject(minus, dx);
+        fc::ekfPropagateNominal(plus, accel, gyro, dt);
+        fc::ekfPropagateNominal(minus, accel, gyro, dt);
+        float ep[fc::kEkfN];
+        float em[fc::kEkfN];
+        nominalDiff(ref, plus, ep);
+        nominalDiff(ref, minus, em);
+        for (int i = 0; i < fc::kEkfN; ++i) {
+            float numeric = (ep[i] - em[i]) / (2.f * eps);
+            max_diff = std::fmax(max_diff, std::fabs(numeric - F(i, j)));
+        }
+    }
+    // F = I + A*dt is first order. The dropped 0.5*dt^2 terms (e.g. 0.5*dt^2*|R[a]x| on dp/dtheta)
+    // are about 5e-4 here; a sign or block error would be about dt*|a| = 0.09.
+    expect(max_diff < 2e-3f, "EKF analytic F matches finite difference within 2e-3");
+    if (max_diff >= 2e-3f) {
+        std::fprintf(stderr, "  jacobian max diff %.6g\n", max_diff);
+    }
+}
+
+fc::EkfConfig testConfig() {
+    fc::EkfConfig cfg;
+    cfg.accel_noise = 0.05f * std::sqrt(0.005f);  // 0.05 m/s^2 per sample at 200 Hz
+    cfg.gyro_noise = 0.002f * std::sqrt(0.005f);
+    return cfg;
+}
+
+// 2. Static vehicle, constant accel bias, GPS at a fixed point.
+void testEkfBiasConvergence() {
+    fc::EkfConfig cfg = testConfig();
+    // At rest, horizontal accel bias and roll/pitch error give the same specific-force
+    // error, so GPS alone cannot split them. The test starts from a known level attitude
+    // (tight sigma0_att, as after a level calibration) so the drift has to be bias.
+    cfg.sigma0_att = 0.001f;
+    static fc::ErrorStateEkf ekf;
+    ekf.config() = cfg;
+    ekf.initialize(fc::Vec3(), fc::Quat());
+    const fc::Vec3 bias(0.08f, -0.06f, 0.05f);
+    TestRng rng(12345u);
+    float max_pos_err = 0.f;
+    const float dt = 0.005f;
+    for (int k = 1; k <= 12000; ++k) {
+        fc::Vec3 accel = fc::Vec3(0.f, 0.f, -fc::kGravity) + bias + rng.gaussian3(0.05f);
+        fc::Vec3 gyro = rng.gaussian3(0.002f);
+        ekf.predict(accel, gyro, dt);
+        if (k % 40 == 0) {
+            // Constant fix at the true point (R still says 1.2 m / 2.5 m). With noisy fixes
+            // the 0.5 m bound would measure GPS noise, not bias-induced drift.
+            ekf.updatePosition(fc::Vec3(), 1.2f, 2.5f);
+        }
+        max_pos_err = std::fmax(max_pos_err, norm(ekf.state().p));
+    }
+    fc::Vec3 b = ekf.state().accel_bias;
+    std::printf("static bias est (%.4f, %.4f, %.4f) truth (%.2f, %.2f, %.2f), max |p| %.3f m\n", b.x, b.y, b.z,
+                bias.x, bias.y, bias.z, max_pos_err);
+    expectNear(b.x, bias.x, 0.2f * std::fabs(bias.x), "accel bias x within 20%");
+    expectNear(b.y, bias.y, 0.2f * std::fabs(bias.y), "accel bias y within 20%");
+    expect(max_pos_err < 0.5f, "static position error stays under 0.5 m");
+    if (max_pos_err >= 0.5f) {
+        std::fprintf(stderr, "  max static position error %.4g\n", max_pos_err);
+    }
+}
+
+// 3. trace(P_pos) grows through a dropout and shrinks at the first accepted fix.
+void testEkfDropoutCovariance() {
+    static fc::ErrorStateEkf ekf;
+    ekf.config() = testConfig();
+    ekf.initialize(fc::Vec3(), fc::Quat());
+    const fc::Vec3 level(0.f, 0.f, -fc::kGravity);
+    for (int k = 1; k <= 2000; ++k) {
+        ekf.predict(level, fc::Vec3(), 0.005f);
+        if (k % 40 == 0) {
+            ekf.updatePosition(fc::Vec3(), 1.2f, 2.5f);
+        }
+    }
+    bool monotonic = true;
+    float prev = ekf.positionTrace();
+    for (int k = 0; k < 2000; ++k) {
+        ekf.predict(level, fc::Vec3(), 0.005f);
+        float t = ekf.positionTrace();
+        if (!(t > prev)) {
+            monotonic = false;
+        }
+        prev = t;
+    }
+    expect(monotonic, "trace(P_pos) grows every step without GPS");
+    expect(ekf.updatePosition(fc::Vec3(), 1.2f, 2.5f), "first fix after dropout accepted");
+    expect(ekf.positionTrace() < prev, "trace(P_pos) shrinks after the first fix");
+}
+
+// 4. A 100 m outlier is rejected and leaves state and covariance alone.
+void testEkfOutlier() {
+    static fc::ErrorStateEkf ekf;
+    ekf.config() = testConfig();
+    ekf.initialize(fc::Vec3(), fc::Quat());
+    for (int k = 1; k <= 400; ++k) {
+        ekf.predict(fc::Vec3(0.f, 0.f, -fc::kGravity), fc::Vec3(), 0.005f);
+        if (k % 40 == 0) {
+            ekf.updatePosition(fc::Vec3(), 1.2f, 2.5f);
+        }
+    }
+    const fc::EkfNominal before = ekf.state();
+    const float p00 = ekf.covariance(0, 0);
+    expect(!ekf.updatePosition(fc::Vec3(100.f, 0.f, 0.f), 1.2f, 2.5f), "100 m outlier rejected");
+    const fc::EkfNominal& after = ekf.state();
+    expect(after.p.x == before.p.x && after.p.y == before.p.y && after.p.z == before.p.z, "outlier does not move p");
+    expect(after.v.x == before.v.x && after.accel_bias.x == before.accel_bias.x, "outlier does not move v or bias");
+    expect(ekf.covariance(0, 0) == p00, "outlier does not change P");
+    expect(ekf.rejected() == 1, "rejection counter");
+}
+
+// 5. 60 s of a level vehicle flying a 10 m circle with yaw following the heading.
+void testEkfCovarianceHealth() {
+    static fc::ErrorStateEkf ekf;
+    ekf.config() = testConfig();
+    const float w = 0.3f;
+    const float radius = 10.f;
+    ekf.initialize(fc::Vec3(radius, 0.f, 0.f), fc::quatFromEuler(0.f, 0.f, 0.5f * fc::kPi));
+    fc::EkfNominal x0 = ekf.state();
+    x0.v = fc::Vec3(0.f, radius * w, 0.f);
+    ekf.setState(x0);
+    TestRng rng(777u);
+    const float dt = 0.005f;
+    for (int k = 1; k <= 12000; ++k) {
+        float t = (k - 1) * dt;
+        fc::Quat q = fc::quatFromEuler(0.f, 0.f, w * t + 0.5f * fc::kPi);
+        fc::Vec3 a_ned(-radius * w * w * std::cos(w * t), -radius * w * w * std::sin(w * t), 0.f);
+        fc::Vec3 f_body = q.rotateInverse(a_ned - fc::Vec3(0.f, 0.f, fc::kGravity));
+        ekf.predict(f_body + rng.gaussian3(0.05f), fc::Vec3(0.f, 0.f, w) + rng.gaussian3(0.002f), dt);
+        if (k % 40 == 0) {
+            float tk = k * dt;
+            fc::Vec3 z(radius * std::cos(w * tk) + rng.gaussian() * 1.2f, radius * std::sin(w * tk) + rng.gaussian() * 1.2f,
+                       rng.gaussian() * 2.5f);
+            ekf.updatePosition(z, 1.2f, 2.5f);
+        }
+    }
+    float asym = 0.f;
+    bool diag_pos = true;
+    for (int i = 0; i < fc::kEkfN; ++i) {
+        diag_pos = diag_pos && ekf.covariance(i, i) > 0.f;
+        for (int j = 0; j < fc::kEkfN; ++j) {
+            asym = std::fmax(asym, std::fabs(ekf.covariance(i, j) - ekf.covariance(j, i)));
+        }
+    }
+    expect(asym < 1e-5f, "P symmetric after 60 s");
+    expect(diag_pos, "P diagonal positive after 60 s");
+    float tk = 60.f;
+    fc::Vec3 truth(radius * std::cos(w * tk), radius * std::sin(w * tk), 0.f);
+    expect(norm(ekf.state().p - truth) < 1.5f, "circle position tracked");
+}
+
+// 6. Gyro-only rotation at a constant rate for 1 s.
+void testEkfGyroRotation() {
+    static fc::ErrorStateEkf ekf;
+    ekf.config() = testConfig();
+    ekf.initialize(fc::Vec3(), fc::Quat());
+    const fc::Vec3 rate(0.3f, -0.2f, 0.5f);
+    for (int k = 0; k < 1000; ++k) {
+        ekf.predict(fc::Vec3(0.f, 0.f, -fc::kGravity), rate, 0.001f);
+    }
+    // Constant body rate: q(1 s) = exp(rate * 1 s).
+    float angle = norm(rate);
+    fc::Vec3 axis = rate * (1.f / angle);
+    float s = std::sin(0.5f * angle);
+    fc::Quat expected(std::cos(0.5f * angle), axis.x * s, axis.y * s, axis.z * s);
+    fc::Vec3 err = fc::attitudeError(ekf.state().q, expected);
+    expect(norm(err) < 0.5f * fc::kPi / 180.f, "gyro rotation within 0.5 deg");
 }
 
 void testMixer() {
@@ -358,8 +519,13 @@ void testImu() {
 int main() {
     testMath();
     testPid();
-    testAttitude();
-    testKalman();
+    testAttitudeHelpers();
+    testEkfJacobian();
+    testEkfBiasConvergence();
+    testEkfDropoutCovariance();
+    testEkfOutlier();
+    testEkfCovarianceHealth();
+    testEkfGyroRotation();
     testMixer();
     testGps();
     testGeodesy();

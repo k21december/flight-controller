@@ -70,6 +70,37 @@ inline Mat<N, N> identity() {
     return I;
 }
 
+// out = a * b, written in place so a 15x15 product needs no stack temporary.
+// out must not alias a or b.
+template <int N, int M, int P>
+inline void mulInto(Mat<N, P>& out, const Mat<N, M>& a, const Mat<M, P>& b) {
+    for (int i = 0; i < N * P; ++i) {
+        out.a[i] = 0.f;
+    }
+    for (int i = 0; i < N; ++i) {
+        for (int k = 0; k < M; ++k) {
+            float aik = a(i, k);
+            for (int j = 0; j < P; ++j) {
+                out(i, j) += aik * b(k, j);
+            }
+        }
+    }
+}
+
+// out = a * b^T without building the transpose. out must not alias a or b.
+template <int N, int M, int P>
+inline void mulABtInto(Mat<N, P>& out, const Mat<N, M>& a, const Mat<P, M>& b) {
+    for (int i = 0; i < N; ++i) {
+        for (int j = 0; j < P; ++j) {
+            float s = 0.f;
+            for (int k = 0; k < M; ++k) {
+                s += a(i, k) * b(j, k);
+            }
+            out(i, j) = s;
+        }
+    }
+}
+
 inline bool invert3(const Mat<3, 3>& m, Mat<3, 3>& inv) {
     const float a = m(0, 0), b = m(0, 1), c = m(0, 2);
     const float d = m(1, 0), e = m(1, 1), f = m(1, 2);
