@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# WARNING: generated revision A only. Do NOT re-run: it would overwrite the reviewed KiCad edits (KiCad files are the source of truth).
 """Place and route the flight-controller PCB from the schematic netlist.
 
 KiCad 9 stores coordinates in nanometres. The router is a grid search on the

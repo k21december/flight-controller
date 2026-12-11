@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# WARNING: generated revision A only. Do NOT re-run: it would overwrite the reviewed KiCad edits (KiCad files are the source of truth).
 """Generate the KiCad 9 schematic for the new flight-controller design.
 
 Symbols come from the KiCad 9 libraries installed on the machine. The
