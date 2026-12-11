@@ -46,20 +46,17 @@ The estimator and the pilot do not include Arduino or ESP-IDF headers. `src/main
 
 ```mermaid
 flowchart LR
-  IMU[ICM-42688-P SPI] --> ATT[Attitude from gyro plus accel tilt]
-  IMU --> PRED[Kalman predict at the IMU sample]
-  ATT --> PRED
+  IMU[ICM-42688-P SPI] --> PRED[ESKF predict at the IMU sample]
   GPS[NEO-M8N UART] --> PARSE[NMEA GGA/RMC and UBX NAV-PVT]
-  PARSE --> UPD[Kalman correction when a fix arrives]
-  PRED --> EST[Local NED position and velocity]
+  PARSE --> UPD[ESKF position correction when a fix arrives]
+  PRED --> EST[Position, velocity, attitude, IMU biases]
   UPD --> EST
   EST --> PID[Position PID, velocity PID, attitude P, rate PID]
-  ATT --> PID
   PID --> MIX[X-quad mixer]
   MIX --> ESC[Four PWM outputs]
 ```
 
-Prediction integrates specific force in the navigation frame at whatever interval the IMU sample provides. A GPS fix is applied only when one arrives. During a dropout the filter keeps predicting and the covariance grows. A Mahalanobis gate drops a fix that is inconsistent with the current covariance. Attitude is gyro integration with a slow accelerometer tilt correction that turns off when the specific-force magnitude is not near gravity, so a real acceleration is not eaten as a false tilt. Yaw is gyro-only: there is no magnetometer.
+The estimator is one 15-state error-state EKF (`fc::ErrorStateEkf`, `include/fc/ekf.hpp`): the nominal state is NED position, velocity, a body-to-NED quaternion, and accel and gyro biases, and the 15×15 covariance tracks small errors in those. Each IMU sample integrates the bias-corrected IMU through the nominal state and propagates the covariance with F = I + A·dt. Each GPS fix is checked with a chi-square (3 dof) Mahalanobis gate, then applied with a Joseph-form update that is injected into the nominal state and symmetrized. There is no accelerometer tilt measurement: GPS position plus gravity coupling keeps roll and pitch observable, and yaw is only observable while the vehicle accelerates horizontally because there is no magnetometer.
 
 The controller is a cascade. Position PID plus velocity feedforward commands a velocity. Velocity PID commands acceleration. That acceleration, with gravity, sets thrust and a desired attitude. An attitude P term commands body rate. Rate PID commands torque. The mixer maps thrust and torque to four motors. Gains live in `include/fc/config.hpp` and were chosen against the simulation plant below. They are not flight-tuned.
 
@@ -107,9 +104,9 @@ Setup:
 - GPS noise: 1.2 m horizontal, 2.5 m vertical. One injected 100 m north outlier at t = 10 s. GPS is removed from t = 20 s to t = 35 s.
 - The local origin used to build NMEA is 42.3398 N, 71.0892 W, 20 m. That is only a coordinate origin for the synthetic sentences. It is not a flight location.
 - The vehicle starts in hover at 8 m above that origin and is asked to fly a slow horizontal path, then hold. The Kalman filter’s origin is the first GPS fix, so the pilot flies in that frame.
-- Filter process-noise and GPS variances are the values in `KalmanConfig`. They were set so this noise model is a matched filter. They have not been tuned on a flight.
+- Filter noise densities, initial sigmas and the gate are the values in `EkfConfig` (`include/fc/config.hpp`), set against this noise model with the reason for each in a comment. They have not been tuned on a flight.
 
-Measured on that run:
+Measured on that run. **These figures are from the old linear filter and are stale.** After the ESKF replaced it, `fc_sim` reports a max dropout error of about 4.4 m and a fused RMS at GPS epochs of about 0.96 m. Phase 5 regenerates this table.
 
 | Metric | Value |
 | --- | --- |
@@ -167,6 +164,6 @@ Renders:
 - DRC is not clean. See the counts above.
 - The NEO-M8N RF path is a schematic bias network, not a measured 50 Ω antenna match.
 - The IMU land is an IPC pattern checked against the datasheet outline, not a vendor stencil.
-- The Kalman filter does not estimate accelerometer or gyro bias. A dropout integrates that bias, which is what the 15 s coast in the simulation shows.
+- At rest, horizontal accelerometer bias and roll/pitch error look the same to GPS, so the filter only separates them once the vehicle manoeuvres. Gyro z bias is poorly observable for the same reason.
 - Yaw has no magnetometer or GPS-course aiding.
 - The plant ignores propeller aerodynamics and treats motor thrust as linear in command.
