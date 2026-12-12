@@ -5519,7 +5519,7 @@
 		(uuid "dba01628-a415-404a-b3f2-aaeb0c61d5f4")
 		(property "Reference" "U2" (at 398.78000000000003 345.36 0) (effects (font (size 1.27 1.27))))
 		(property "Value" "ICM-42688-P" (at 398.78000000000003 335.36 0) (effects (font (size 1.27 1.27))))
-		(property "Footprint" "Package_LGA:LGA-14_3x2.5mm_P0.5mm_LayoutBorder3x4y" (at 398.78000000000003 340.36 0) (effects (font (size 1.27 1.27)) (hide yes)))
+		(property "Footprint" "fc:ICM-42688-P_LGA-14_3x2.5mm_P0.5mm" (at 398.78000000000003 340.36 0) (effects (font (size 1.27 1.27)) (hide yes)))
 		(property "Datasheet" "~" (at 398.78000000000003 340.36 0) (effects (font (size 1.27 1.27)) (hide yes)))
 		(property "MPN" "ICM-42688-P (VERIFY)"
 	(id 0)
@@ -8125,6 +8125,12 @@
 			(unit 1)
 			(value "100nF")
 			(footprint "Capacitor_SMD:C_0603_1608Metric")
+		)
+		(path "/0bafc582-47a2-4542-aaaf-7c298f73a0b3/dba01628-a415-404a-b3f2-aaeb0c61d5f4"
+			(reference "U2")
+			(unit 1)
+			(value "ICM-42688-P")
+			(footprint "fc:ICM-42688-P_LGA-14_3x2.5mm_P0.5mm")
 		)
 )
   (sheet_instances

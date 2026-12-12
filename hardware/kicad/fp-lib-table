@@ -1,4 +1,5 @@
 (fp_lib_table
+  (lib (name fc)(type KiCad)(uri ${KIPRJMOD}/fc.pretty)(options "")(descr "Project footprints"))
   (lib (name Audio_Module)(type KiCad)(uri /usr/share/kicad/footprints/Audio_Module.pretty)(options "")(descr "Audio Module footprints"))
   (lib (name Battery)(type KiCad)(uri /usr/share/kicad/footprints/Battery.pretty)(options "")(descr "Battery and battery holder footprints"))
   (lib (name Button_Switch_Keyboard)(type KiCad)(uri /usr/share/kicad/footprints/Button_Switch_Keyboard.pretty)(options "")(descr "Buttons and switches for keyboard applications"))

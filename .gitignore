@@ -9,3 +9,4 @@ fp-info-cache
 __pycache__/
 .vscode/
 .build/
+hardware/tools/plan.json
