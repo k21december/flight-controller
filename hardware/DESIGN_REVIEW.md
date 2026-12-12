@@ -114,4 +114,98 @@ The PCB was **not** touched. U4's footprint changed and C11 is new, so phase 4 h
 
 ## PCB
 
-*(Phase 4: DRC, netlist import, re-placement of U4, C11, Gerbers.)*
+Phase 4, 2026-12-12. Every board read and edit went through the `kicad-pcb` MCP tools. **Status: placed, not routed. DRC is not clean.**
+
+### DRC counts
+
+| | Old report (rev A) | Phase-4 start (after netlist import) | Now |
+|---|---|---|---|
+| Errors (excluding unconnected) | 56 | 51 | **5** (starved thermal, U2) |
+| Warnings | 149 | 68 | **10** (silkscreen) |
+| Unconnected pads | 74 | 101 | **78** |
+
+The phase-4 start broke down as 18 hole clearance, 16 clearance, 16 solder-mask bridge and 1 items-not-allowed, all against the **stale fill of the B.Cu GND zone**. The warnings were 56 dangling vias, 2 dangling tracks, 6 silk overlap and 4 silk over copper. The old 205-violation report (shorts, crossings, co-located holes, courtyard overlap) came from routing that the previous commit had already cleared, so it no longer applied.
+
+### What was changed and why
+
+1. **`update_pcb_from_schematic`** against the A.1 schematic. 157 pads bound, no net changes left over. U4 (TPS62160 MSOP-8) and C11 were already on the board from commit b2a5bae.
+2. **Mounting holes restored.** The update with `delete_stale` removed the four M2 holes. They aren't in the schematic and weren't flagged board-only. I put them back at their original positions (6,8), (78,8), (6,100), (78,96) as H1–H4. If they ever get added as schematic symbols, a future `delete_stale` won't remove them.
+3. **Removed the 19 leftover track segments** from the old routing. The 61 GND stitching vias stay. With a pour on both sides they tie the two ground planes together and no longer dangle.
+4. **Refilled the B.Cu GND zone.** The stale fill caused all 51 starting errors. Nothing was suppressed and no rule was changed.
+5. **Added a GND pour on F.Cu** (0.3 mm zone clearance, thermal relief). On a 2-layer board with no inner plane, pouring ground on both sides gives the shortest return paths. It also connects the SMD GND pads to the stitching vias. This cleared all 56 dangling-via warnings and cut the unconnected count from 110 to 78.
+6. **Antenna keepout.** The two keepout zones over the ESP32-S3 antenna (x 12–64, y 0.2–29.2, tracks, vias, pads and pours not allowed) are unchanged. Both pours respect them, and DRC reports no items-not-allowed.
+
+### Net classes (in `flight-controller.kicad_pro`)
+
+| Class | Nets | Track | Clearance | Via |
+|---|---|---|---|---|
+| Power | VBAT, VBUS, VIN_BUCK, SW, +3V3, GND | 0.5 mm | 0.2 mm | 0.8 / 0.4 mm |
+| Default | all signals | 0.2 mm | 0.2 mm | 0.7 / 0.3 mm |
+
+The reasoning: 0.5 mm of 1 oz outer copper carries roughly 1.2–1.5 A at a 10 °C rise (IPC-2221 estimate). That covers the buck input and the ESP32's Wi-Fi TX peaks of about 0.5 A with margin. 0.2 mm track and 0.2 mm clearance (about 8 mil) sit well above the usual 2-layer budget-fab minimum of 0.127 mm (5 mil), so the board doesn't depend on a fab's tightest process. The board rule minima are unchanged (clearance 0.2, track 0.2, hole clearance 0.25, copper-to-edge 0.3). GPS_RF has no controlled-impedance class yet (see below).
+
+### Placement checks
+
+- **IMU vs buck:** U2 (36, 57.6) is about 58 mm from L1 (74.2, 101). The ESP32 module and the GPS sit between them.
+- **Buck hot loop:** C1 (input, 63.4/101) is about 4.6 mm centre-to-centre from U4 (68/101.3), with C2 and L1 right beside the SW pin. When routing, keep C1's VIN→PGND loop on F.Cu with no vias. Moving C1 about 1.5 mm closer to U4 would help.
+- **Courtyards:** DRC reports no courtyard overlaps and no co-located holes.
+
+### Why it is not routed
+
+`autoroute_pcb` needs Java 25+ (Freerouting), and this machine has no JVM. Installing one would mean writing outside the project folder, which this phase's rules forbid. Hand-routing 78 connections, including 0.5 mm-pitch LGA fan-out, USB differential pairs and the GPS RF line, with blind coordinate-by-coordinate `add_trace` calls wasn't feasible to do well in this session. A bad hand route is worse than none. **No Gerbers or drill files were exported**, because Gerbers of an unrouted board are only good for a wrong order.
+
+### Remaining violations (from `kicad/drc.rpt`)
+
+Errors, to be fixed during routing:
+
+| Type | Item | Location (mm) | Reason / fix |
+|---|---|---|---|
+| starved_thermal | U2 pad 2 GND | 34.84, 57.35 | The 0.5 mm-pitch LGA pad only fits 1 of the 2 required spokes. Fix: route the pad to a GND via with a short trace. Don't lower the spoke count. |
+| starved_thermal | U2 pad 3 GND | 34.84, 57.85 | same |
+| starved_thermal | U2 pad 6 GND | 36.00, 58.51 | same |
+| starved_thermal | U2 pad 7 GND | 36.50, 58.51 | same |
+| starved_thermal | U2 pad 9 GND | 37.16, 57.85 | same (also confirm pin 9 is GND per DS-000347) |
+
+Unconnected (78), by net: GND 35 (mostly pads whose pour connection is blocked or needs a via, plus the U2 pads), +3V3 26, VIN_BUCK 4, EN 4, IO0 3, and 2 each for VCC_RF, VBUS, USB_DP, USB_DM, IMU_CS, GPS_RF and FB. That leaves 1 each for VBAT, SW, USB_DP_MCU, USB_DM_MCU, USB_CC1, USB_CC2, M1–M4, LED, LED_A, IMU_SCK/MOSI/MISO/INT, GPS_TX/RX/RST/SAFE/DSEL/TP, DBG_TX and DBG_RX. Every signal net still needs routing. Positions are listed in `kicad/drc.rpt`.
+
+Warnings (cosmetic, silkscreen only, no effect on copper; tidy them after routing):
+
+| Type | Items | Location (mm) |
+|---|---|---|
+| silk_over_copper | L2 reference | 73.05, 63.40 |
+| silk_over_copper | R4 reference | 34.57, 110.60 |
+| silk_over_copper | R6 reference | 71.53, 105.00 |
+| silk_over_copper | R11 reference | 76.00, 75.43 |
+| silk_overlap | R7 ref / C3 ref | 15.60, 34.73 |
+| silk_overlap | C8 ref / C9 silk | 56.50, 74.23 |
+| silk_overlap | R1 silk / R4 ref | 34.52, 111.44 |
+| silk_overlap | R5 ref / R6 ref | 72.40, 105.63 |
+| silk_overlap | D1 silk / D2 ref | 61.01, 101.85 |
+| silk_overlap | R11 ref / R13 silk | 76.00, 75.43 |
+
+KiCad clips silkscreen over exposed copper at plot time, so these don't create a manufacturing defect. They do make the reference designators harder to read.
+
+### Outputs from this phase
+
+- `out/flight-controller-pos.csv`: pick-and-place for 43 parts (the holes are excluded). It's valid now, since it depends on placement only.
+- `kicad/renders/pcb-top.svg`, `pcb-bottom.svg`: unrouted placement. `pcb-top.png` is stale (rev A).
+- `kicad/drc.rpt`: `kicad-cli pcb drc --severity-all`.
+- `check_drc.sh`: exits non-zero on any error or unconnected pad. **It currently fails, and that's correct.**
+
+### Next steps to finish the PCB
+
+1. Install Java 25+ (with the owner's OK) and run `autoroute_pcb`, or route by hand in KiCad. Route the USB pair (USB_DP/DM, 90 Ω differential) and GPS_RF (50 Ω coplanar waveguide over GND, short, no vias) by hand first, then mark them fixed before autorouting.
+2. Fan out the U2 GND pads with traces to vias, refill, and run `bash hardware/check_drc.sh` until it exits 0.
+3. Only then export Gerbers and drill files into `out/gerbers/` and zip them.
+
+### Needs a human decision (PCB)
+
+1. **Fab choice.** The rules used are 0.2 mm track and space, 0.3 mm minimum drill, 0.7 mm via diameter, 0.3 mm copper-to-edge, 1.6 mm FR-4 and 1 oz copper. Confirm the chosen fab's 2-layer capabilities are at or below these numbers (typical budget fabs: 0.127 mm track and space, 0.2–0.3 mm drill), and decide whether GPS_RF needs a controlled-impedance stackup.
+2. **IMU land and pin 1.** Check the `fc:ICM-42688-P_LGA-14` pad sizes, the 0.5 mm pitch, the pin-1 corner and the pin-9/RESV handling against TDK DS-000347 (package drawing and pin table) before routing the fan-out.
+3. **GNSS antenna and RF match.** U.FL J3 → L2/C10 bias network → NEO-M8N RF_IN. Decide between an active and a passive antenna, the series current limit (u-blox reference: 10 Ω), and the 50 Ω trace geometry for the actual stackup. The current trace is unrouted, not designed.
+4. **ESC signal level.** M1–M4 are 3.3 V PWM straight from the ESP32. Confirm the ESCs accept a 3.3 V logic high. Most BLHeli/DShot ESCs do, but some older PWM ESCs want 5 V and would need a level shifter. Also see item 4 above (+3V3 on header pin 2).
+5. **Mounting holes and frame fit.** The four M2 holes at (6,8), (78,8), (6,100), (78,96) aren't on a symmetric pattern, and the bottom two differ by 4 mm. Confirm the hole pattern against the target frame (common stacks are 30.5×30.5 mm or 20×20 mm, which this 84×124 mm board doesn't fit) before routing near them.
+6. **Assembly.** U2 is a 14-pin LGA with no visible leads, so it needs stencil and reflow, plus X-ray or a functional test after. It can't be hand-soldered with an iron. The ESP32 module's GND pad also needs reflow or hot air. Decide between fab assembly and in-house assembly.
+7. **Go/no-go.** The board isn't routed, so no Gerbers exist. Nothing gets ordered until routing is done, `check_drc.sh` exits 0, and a person has reviewed the Gerbers in a viewer.
+
+Not approved for fabrication until a human signs off.

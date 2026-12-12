@@ -141,30 +141,29 @@ Schematic ERC (`kicad-cli sch erc --severity-all`), report `hardware/kicad/erc.r
 
 Revision A was also ERC-clean but had a real error (a 5.5 V buck on a 2S pack) plus two datasheet-level issues (NEO-M8N VDD_USB, IMU decoupling). `hardware/DESIGN_REVIEW.md` lists every check with netlist evidence, the fixes, and the items left for a human decision. The BOM with MPNs is `hardware/out/bom.csv`, and every MPN is tagged `VERIFY` until it has been checked against a datasheet.
 
-PCB DRC (`kicad-cli pcb drc --severity-all`) on the placed and partially routed board, report `hardware/kicad/drc.rpt`:
+PCB status (phase 4, 2026-12-12), report `hardware/kicad/drc.rpt`:
 
 ```
-** Found 205 DRC violations **
-** Found 74 unconnected pads **
+** Found 15 DRC violations **   (5 errors: starved thermals on U2 GND pads; 10 silkscreen warnings)
+** Found 78 unconnected pads **
 ** Found 0 Footprint errors **
 ```
 
-Violation counts in that report: 122 dangling tracks, 74 unconnected items, 27 clearance, 24 co-located holes, 12 solder-mask bridges, 10 shorts, 3 items-not-allowed, 2 track crossings, 2 silkscreen edge clearance, 1 copper edge clearance, 1 courtyard overlap, 1 dangling via.
+All old routing is removed, the netlist is in sync with the A.1 schematic, and both sides have a GND pour. The board is **placed but not routed**: the Freerouting autorouter needs Java 25+, which is not installed, and the rules forbid installing it outside this folder. `bash hardware/check_drc.sh` therefore exits non-zero, and that is the correct result. No Gerbers were exported, because Gerbers of an unrouted board would only invite a mistaken order. `hardware/DESIGN_REVIEW.md` § PCB lists what is left.
 
-The board is an 84 × 124 mm, 2-layer placement: ESP32-S3 module with the antenna keepout toward the board edge, IMU and GPS on the opposite side, buck and USB-C, four motor headers, and a bottom-side ground zone. The router did **not** produce a fabrication-clean layout. Treat the DRC report as the status of this revision, not as a board ready to order.
+Check: `bash hardware/check_drc.sh` (errors and unconnected pads only; exits non-zero on any).
 
 Renders:
 
 - `hardware/kicad/renders/schematic.pdf`
-- `hardware/kicad/renders/flight-controller.svg`
-- `hardware/kicad/renders/pcb-top.svg`
-- `hardware/kicad/renders/pcb-top.png` (KiCad 3D render; STEP models for the modules were not installed, so the modules show as their pads)
+- `hardware/kicad/renders/pcb-top.svg`, `pcb-bottom.svg` (phase 4 placement, unrouted)
+- `hardware/kicad/renders/pcb-top.png` (stale: revision A 3D render, before the A.1 netlist)
 
 ## Limitations
 
 - No board has been fabricated, assembled, or flashed. No GPIO, SPI, UART, PWM, or loop rate has been measured on hardware.
 - There are no flight logs. Covariances and PID gains are simulation parameters.
-- DRC is not clean. See the counts above.
+- The PCB is not routed and DRC is not clean. See the counts above.
 - The NEO-M8N RF path is a schematic bias network, not a measured 50 Ω antenna match.
 - The IMU land is an IPC pattern checked against the datasheet outline, not a vendor stencil.
 - At rest, horizontal accelerometer bias and roll/pitch error look the same to GPS, so the filter only separates them once the vehicle manoeuvres. Gyro z bias is poorly observable for the same reason.
