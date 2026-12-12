@@ -1,171 +1,168 @@
 # ESP32-S3 flight controller (new design)
 
-This is a **new design**. It is not a reconstruction, schematic recovery, or record of a previous build. There were no schematics or original sources to recover. The resume bullets below are capability targets the design is aimed at. Nothing in this repository is a measured result from a flight, and no number below was chosen to match an old flight claim.
+## What this is, and what it is not
 
-Targets the design is aimed at:
+This is a new quadcopter flight-controller design: C++17 firmware (an error-state EKF fusing GPS and IMU, plus a cascaded PID), a desktop software-in-the-loop simulator that can record and replay sensor data, and a 2-layer KiCad board.
 
-- A C++ Kalman filter that fuses asynchronous GPS and IMU data into position and attitude, predicting on high-rate IMU samples and correcting when a lower-rate fix arrives.
-- Estimation that keeps running through a GPS dropout, with the estimator and a PID loop structured for embedded hardware.
-- Noise covariances left as tunable parameters.
-- A desktop simulation in the style of a hardware-in-the-loop test: synthetic sensors, the same C++ estimator and controller, and logged outputs.
-- A custom KiCad board that carries the flight controller, an IMU, and a GPS module.
-
-## Parts
-
-| Ref | Part | Why this one |
-| --- | --- | --- |
-| U1 | ESP32-S3-WROOM-1 | The S3 has a single-precision FPU, native USB, and several UARTs, which fits a floating-point Kalman filter better than the RP2040 (Cortex-M0+, no FPU). One MCU keeps the board smaller. A Pico remains a reasonable later split for PIO motor timing. |
-| U2 | ICM-42688-P on SPI | Low-noise 6-axis IMU used on current flight-controller boards, with a 1 kHz data register and an interrupt pin. The MPU-6050 is the other common student part; it is older, I2C-only, and often counterfeit, so it was not used. |
-| U3 | u-blox NEO-M8N | Common 3.3 V module with UART, NMEA, and UBX. Navigation rate up to 10 Hz is enough for the correction step. The NEO-M9N is a newer drop-in candidate electrically, but this sheet and footprint are the NEO-M8N land pattern. Confirm the pinout before substituting. |
-| U4 | TPS62160DGK | 1 A synchronous buck, 3–17 V input, VSSOP-8. The board is specified for a **2S LiPo (6.0–8.4 V)** because a buck-only stage cannot make 3.3 V from a sagging 1S pack. Revision A used a TLV62569, which is rated for 5.5 V input and would have been damaged by 8.4 V. ERC could not catch that; the design review did (`hardware/DESIGN_REVIEW.md`). Feedback is 316 kΩ / 100 kΩ on a 0.8 V reference, 3.33 V. It runs at 100% duty, so USB-only power (about 4.5 V after the diode) still regulates. |
-| D1, D2 | SS14 | Schottky diode-OR of the pack and USB VBUS into the buck, so the bench supply and the flight pack can be connected one at a time. |
-| J1 | JST PH, 2 pin | Battery input. |
-| J2 | USB-C receptacle (USB 2.0, 16 pin) | Native USB on GPIO19/GPIO20 for programming and debug. CC1 and CC2 each have 5.1 kΩ to ground. |
-| J3 | U.FL | Active-antenna connector. VCC_RF biases the antenna through 27 nH. |
-| J4–J7 | 1×3 pin headers | Motor signal breakout. Pin 1 ground, pin 2 3.3 V, pin 3 PWM. There is no 5 V BEC on this board. |
-| J8 | 1×4 header | Debug UART: ground, 3.3 V, TX, RX (GPIO43/GPIO44). |
-
-The IMU footprint is the KiCad IPC land `LGA-14_3x2.5mm_P0.5mm`, which matches the datasheet body (2.5 × 3.0 mm), 0.5 mm pitch, and pin spans (D1 = 1.5 mm, E1 = 1.0 mm). It is not a copy of TDK’s paste stencil. The LGA needs reflow. Pin 1 and the silkscreen arrow must be checked against DS-000347 Figure 16 before assembly. The driver assumes chip +X forward, +Y left, +Z up, and converts that to body forward-right-down.
-
-### GPIO map
-
-| Function | GPIO |
-| --- | --- |
-| IMU SPI SCK, MOSI, MISO, CS, INT | 12, 11, 13, 10, 9 |
-| GPS RX (module TX), GPS TX (module RX), timepulse | 18, 17, 14 |
-| Motors 1–4 (front-right, rear-right, rear-left, front-left) | 4, 5, 6, 7 |
-| Status LED | 8 |
-| USB D−, D+ | 19, 20 |
-| Boot (IO0) and reset (EN) | buttons to ground, 10 kΩ pull-ups |
-
-Firmware PWM is scheduled at 400 Hz, 1000–2000 µs. Motors stay off until the debug serial receives `a`. `d` disarms them.
+It is **not** a record of a past build. Nothing here has flown, nothing has been flashed to a chip, and no board has been fabricated or ordered. Every number below comes from the desktop simulator, the unit tests or KiCad's checkers. None of it was measured on hardware.
 
 ## Architecture
 
-The estimator and the pilot do not include Arduino or ESP-IDF headers. `src/main.cpp` is the only board file. The desktop simulation calls the same `flightStep`.
-
 ```mermaid
 flowchart LR
-  IMU[ICM-42688-P SPI] --> PRED[ESKF predict at the IMU sample]
-  GPS[NEO-M8N UART] --> PARSE[NMEA GGA/RMC and UBX NAV-PVT]
-  PARSE --> UPD[ESKF position correction when a fix arrives]
-  PRED --> EST[Position, velocity, attitude, IMU biases]
-  UPD --> EST
-  EST --> PID[Position PID, velocity PID, attitude P, rate PID]
-  PID --> MIX[X-quad mixer]
-  MIX --> ESC[Four PWM outputs]
+  subgraph Sensors
+    IMU[ICM-42688-P<br/>SPI, icm42688.cpp]
+    GPS[NEO-M8N<br/>UART, gps.cpp NMEA/UBX]
+  end
+  subgraph fc["library fc (portable C++17, no Arduino headers)"]
+    GEO[geodesy.cpp<br/>LLA to local NED]
+    EKF[ErrorStateEkf<br/>ekf.cpp, 15 error states]
+    PIL[Pilot<br/>controller.cpp]
+    MIX[X-quad mixer<br/>mixer.cpp]
+    FS[flightStep<br/>flight.cpp]
+  end
+  IMU -- accel, gyro (body FRD) --> FS
+  GPS -- GpsFix --> FS
+  FS --> EKF
+  FS --> GEO --> EKF
+  EKF -- p, v, q, biases --> PIL --> MIX -- 4 motor commands --> PWM[PWM 1000-2000 us<br/>src/main.cpp only]
+  MAIN[src/main.cpp<br/>ESP32-S3 loop] --> FS
+  SIM[sim/simulate.cpp<br/>closed loop, --record, --replay] --> FS
 ```
 
-The estimator is one 15-state error-state EKF (`fc::ErrorStateEkf`, `include/fc/ekf.hpp`): the nominal state is NED position, velocity, a body-to-NED quaternion, and accel and gyro biases, and the 15×15 covariance tracks small errors in those. Each IMU sample integrates the bias-corrected IMU through the nominal state and propagates the covariance with F = I + A·dt. Each GPS fix is checked with a chi-square (3 dof) Mahalanobis gate, then applied with a Joseph-form update that is injected into the nominal state and symmetrized. There is no accelerometer tilt measurement: GPS position plus gravity coupling keeps roll and pitch observable, and yaw is only observable while the vehicle accelerates horizontally because there is no magnetometer.
+Data flow, one step at a time:
 
-The controller is a cascade. Position PID plus velocity feedforward commands a velocity. Velocity PID commands acceleration. That acceleration, with gravity, sets thrust and a desired attitude. An attitude P term commands body rate. Rate PID commands torque. The mixer maps thrust and torque to four motors. Gains live in `include/fc/config.hpp` and were chosen against the simulation plant below. They are not flight-tuned.
+1. **IMU sample** (`FlightInput.imu_fresh`). The EKF predicts: the bias-corrected accel and gyro integrate the nominal state (position, velocity, quaternion), and the 15×15 covariance propagates with F = I + A·dt.
+2. **GPS fix** (`FlightInput.gps`). The first valid fix sets the local origin and aligns roll and pitch from the last accelerometer sample. Later fixes are converted to NED relative to that origin, checked by a chi-square gate, and applied with a Joseph-form update. The error estimate is injected into the nominal state and reset to zero.
+3. **Control tick** (`FlightInput.run_control`). The pilot runs the cascade: position PID (with velocity feedforward) → velocity PID → desired acceleration, which with gravity sets thrust and a desired attitude → attitude P → body-rate setpoint → rate PID → torque. The mixer turns thrust plus torque into four motor commands, and `src/main.cpp` turns those into PWM.
 
-The firmware loop is written to poll the IMU every 1 ms and run the PID every 10 ms. Those are scheduler constants. They were **not** measured on an ESP32-S3.
+`fc::flightStep(FlightState&, const FlightInput&)` in `include/fc/flight.hpp` is the only entry point. The ESP32-S3 loop and the simulator both call it, so the simulator exercises the same estimator and controller code the firmware would run. `src/main.cpp` is the only file that touches Arduino APIs.
 
-## Build and run
+## Design decisions
 
-Desktop tests use CMake and do not need PlatformIO. From the repo root:
+| Decision | Why | Alternative rejected |
+| --- | --- | --- |
+| **Error-state EKF, 15 states**: δp, δv, δθ, accel bias, gyro bias (3 each) | The error stays small, so the linearization holds. Attitude error is a 3-vector, which avoids a covariance over a unit-norm quaternion. Bias states let the filter coast through a GPS dropout without the drift a bias-free filter shows. | Full-state EKF on the quaternion (a 4×4 attitude block with a rank deficiency). UKF (more compute, harder to explain line by line). The original linear position filter plus complementary attitude filter (no biases, no attitude/position cross-covariance). |
+| **Yaw gyro bias is left unobservable** | Without a magnetometer, yaw error only shows up in GPS position when the vehicle accelerates horizontally (the δv̇ = −R[a]ₓδθ coupling). In hover the specific force is along gravity, so a yaw error has no effect on position and neither does the z-gyro bias that drives it. Its variance simply stays large, and that is the correct answer. | Pretending to estimate it, or clamping its covariance, would make the filter overconfident in yaw. |
+| **Quaternion nominal attitude** | No gimbal lock and cheap renormalization. The error is applied locally as q ← q ⊗ δq(δθ). | Euler angles: singular at ±90° pitch, with messier Jacobians. |
+| **`float`, fixed-size `Mat<N,M>`, no heap** | The ESP32-S3 has a single-precision FPU and no hardware double. Sizes are known at compile time. The filter keeps P, F and its temporaries as members, so the 15×15 matrices don't land on the 8 KB Arduino loop stack. | Eigen (a big dependency for one filter). `double` (software-emulated on the S3). `new`/`std::vector` in the loop (fragmentation, unbounded time). |
+| **Joseph-form update, then symmetrize** | P = (I−KH)P(I−KH)ᵀ + KRKᵀ stays symmetric positive-definite in float. The plain (I−KH)P form loses symmetry over long runs. | The plain form. |
+| **Chi-square gate, threshold 16.27** | The innovation's Mahalanobis distance squared is χ² with 3 degrees of freedom if the filter is consistent. 16.27 is the 99.9 % point. The comment in `include/fc/config.hpp` records that the 99 % point (11.34) rejected two good sim fixes. | No gate (one 100 m outlier would yank the state). A fixed metre threshold (ignores how certain the filter currently is). |
+| **Cascade structure and rates** | Position → velocity → attitude → rate, each inner loop faster in bandwidth than the one around it. The firmware constants are 1 kHz IMU polling (matching the IMU ODR), a 100 Hz control period and 400 Hz PWM (`include/fc/config.hpp`). These are scheduler constants. **None were timed on an ESP32-S3.** | One big state-feedback controller (harder to tune and explain). |
+| **X-quad mixer** | Motors 0–3 are front-right, rear-right, rear-left, front-left. Roll and pitch torques come from the ±arm lever, yaw from the reaction torque, with diagonal motors spinning the same way (`src/mixer.cpp`, `testMixer`). | A plus layout: same maths, but the common frames are X. |
+| **ESP32-S3 over RP2040** | The S3 has a single-precision FPU, native USB and several UARTs. The RP2040's Cortex-M0+ has no FPU, which would make a float 15-state filter slow. | RP2040 (no FPU). Two MCUs (more board and more firmware for no gain at this stage). |
+| **ICM-42688-P over MPU-6050** | SPI, a 1 kHz data path with an interrupt pin, low noise, and still in production. | MPU-6050: older, I²C only, end-of-life and often counterfeit. |
+| **u-blox NEO-M8N** | Common 3.3 V module with UART, NMEA and UBX NAV-PVT, and a navigation rate high enough for a correction step. | NEO-M9N: newer, but not checked against this footprint. |
+| **Power path (fixed in phase 3)** | 2S LiPo and USB VBUS are diode-ORed (SS14 Schottkys) into a TPS62160 wide-input buck that makes 3.3 V. Revision A used a TLV62569, a 5.5 V-max part that an 8.4 V pack would have destroyed. ERC can't catch a rating error; the datasheet review did. Details and evidence are in `hardware/DESIGN_REVIEW.md`. | Keeping the 5.5 V part and limiting the board to 1S/USB (still listed as a human decision). |
+| **2-layer board, two net classes** | It's cheap and enough for one MCU, one IMU and one GPS. GND is poured on both sides. Power nets (VBAT, VBUS, VIN_BUCK, SW, +3V3, GND) use 0.5 mm tracks and signals use 0.2 mm tracks with 0.2 mm clearance, which is above typical budget-fab minimums. | 4 layers (better RF reference, more cost). The GPS_RF 50 Ω line still needs a human to set the stackup. |
+| **CSV replay format with `%.9g`/`%.17g`** | Nine significant digits round-trip any IEEE float exactly, and 17 any double, so text → float gives back the same bits. That's what makes record → replay byte-exact. CSV opens in any tool. | Binary logs: exact but unreadable, with no size benefit at this scale. |
+
+## How to run
+
+Everything at once:
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
-cmake --build build -j
-ctest --test-dir build --output-on-failure
-./build/fc_sim --assert
+bash scripts/check.sh
 ```
 
-`fc_sim` writes `sim/output/metrics.txt` and `sim/output/log.csv`. `--assert` fails the process if the closed-loop checks regress. `--trace` prints a position line twice a second of simulated time.
+It runs these steps in order and prints a PASS/FAIL/SKIP table. It exits non-zero if any step fails:
 
-The ESP32-S3 firmware image, not run in CI:
-
-```bash
-pio run -e esp32-s3-devkitc-1
-```
-
-`platformio.ini` targets `esp32-s3-devkitc-1` and the Arduino framework. CI (`.github/workflows/ci.yml`) builds the desktop tests only.
-
-KiCad 9.0.9 generated revision A. The generators `hardware/tools/build_hardware.py` and `build_pcb.py` created revision A and are now frozen: **do not re-run them**, because they would overwrite the reviewed edits. From revision A.1 on, the KiCad files are the source of truth and are edited through KiCad or the `kicad-sch`/`kicad-pcb` MCP tools.
-
-Check the schematic (exits non-zero on any ERC error):
-
-```bash
-bash hardware/check_erc.sh
-```
-
-The project libraries are `hardware/kicad/sym-lib-table` and `fp-lib-table`. ERC needs those tables so the embedded symbols resolve.
-
-## Simulation
-
-All figures in this section are **desktop simulation results** from one deterministic run of `./build/fc_sim --assert` on this machine. They are not flight results.
-
-Setup:
-
-- 60 s, closed loop. The plant is a 0.60 kg rigid quad, motor offset 0.09 m from center, diagonal inertia 0.0045 / 0.0045 / 0.008 kg·m², first-order motor lag 15 ms, and linear velocity drag 0.20 s⁻¹. Thrust is linear in the motor command. None of those coefficients were measured on an airframe.
-- Simulated time steps: plant 1 kHz, IMU 200 Hz, control 100 Hz, GPS 5 Hz. The 100 Hz figure is the simulated control period, not a rate measured on a chip.
-- IMU noise: accel standard deviation 0.05 m/s², gyro 0.002 rad/s, plus constant biases (0.03, −0.02, 0.04) m/s² and (0.0005, −0.0004, 0.001) rad/s.
-- GPS noise: 1.2 m horizontal, 2.5 m vertical. One injected 100 m north outlier at t = 10 s. GPS is removed from t = 20 s to t = 35 s.
-- The local origin used to build NMEA is 42.3398 N, 71.0892 W, 20 m. That is only a coordinate origin for the synthetic sentences. It is not a flight location.
-- The vehicle starts in hover at 8 m above that origin and is asked to fly a slow horizontal path, then hold. The Kalman filter’s origin is the first GPS fix, so the pilot flies in that frame.
-- Filter noise densities, initial sigmas and the gate are the values in `EkfConfig` (`include/fc/config.hpp`), set against this noise model with the reason for each in a comment. They have not been tuned on a flight.
-
-Measured on that run. **These figures are from the old linear filter and are stale.** After the ESKF replaced it, `fc_sim` reports a max dropout error of about 4.4 m and a fused RMS at GPS epochs of about 0.96 m. Phase 5 regenerates this table.
-
-| Metric | Value |
+| Step | Command |
 | --- | --- |
-| Kalman `predict` throughput | 8,139,858 calls/s |
-| Attitude update + predict throughput | 3,915,800 calls/s |
-| Wall time for the 60 s scenario | 0.044 s |
-| RMS position error, fused estimate vs truth, at GPS epochs | 1.316 m |
-| RMS position error, raw GPS vs truth, same epochs, outlier excluded | 3.124 m |
-| RMS position error of the fused estimate during the 15 s dropout | 7.338 m |
-| Max position error of the fused estimate during the dropout | 15.749 m |
-| RMS position tracking error, truth vs the waypoint, whole run | 6.249 m |
-| RMS tracking error before the dropout (t < 20 s) | 1.393 m |
-| RMS tracking error during the dropout | 6.951 m |
-| Minimum altitude in the run | 6.167 m |
-| GPS updates accepted / rejected | 223 / 1 |
-| Injected outliers rejected | 1 |
+| build | `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j` |
+| ctest | `ctest --test-dir build --output-on-failure` (unit tests, `fc_sim --assert`, replay round trip) |
+| sim | `./build/fc_sim --assert` |
+| pio | `pio run -e esp32-s3-devkitc-1` (SKIP if `pio` is missing) |
+| erc | `bash hardware/check_erc.sh` (SKIP if `kicad-cli` is missing) |
+| drc | `bash hardware/check_drc.sh` (SKIP if `kicad-cli` is missing) |
 
-The throughput numbers are one wall-clock sample of the C++ filter on this desktop. They are not an embedded loop rate, and they move if the machine is busy. The position errors come from a fixed random seed and the plant above; they repeated exactly across reruns. The fused estimate beat raw GPS at the GPS sample times (1.316 m vs 3.124 m). During the dropout the estimate coasted, the vehicle climbed and slid while the filter lagged the accel bias, and altitude stayed above 6 m. After GPS returned, the track came back toward the waypoint. The single 100 m outlier was rejected and did not move the state.
+`fc_sim` flags (run from the repo root, because outputs go to `sim/output/`):
 
-No 50 Hz claim is made. Nothing in this repo was timed on an ESP32 or a Pico.
+| Flag | What it does | Output |
+| --- | --- | --- |
+| *(none)* | 60 s closed-loop scenario | `sim/output/metrics.txt`, `sim/output/log.csv` (a 2 Hz summary) |
+| `--assert` | Same run, and exits 1 if a regression check fails | same |
+| `--trace` | Also prints truth, estimate and setpoint twice per simulated second | stdout |
+| `--record` | Also logs every `flightStep` input and output | `sim/output/sensors.csv`, `sim/output/estimates_live.csv` |
+| `--replay <csv>` | Feeds a sensor CSV through a fresh `FlightState`, open loop | `sim/output/estimates_replay.csv` |
 
-## KiCad
+The `replay` ctest records a run, replays it, and requires `estimates_live.csv` and `estimates_replay.csv` to be identical byte for byte (`test/replay_roundtrip.cmake`). A recorded log from real hardware would replay the same way if it is written in the `sensors.csv` column layout (the header is in `sim/simulate.cpp`).
 
-Tool: KiCad 9.0.9 (`kicad-cli`).
+Firmware: `pio run -e esp32-s3-devkitc-1` **only compiles**. Never run an upload target; nothing in this repo is meant to be flashed.
 
-Schematic ERC (`kicad-cli sch erc --severity-all`), report `hardware/kicad/erc.rpt`, after the revision A.1 design review:
+Hardware:
 
-```
-** ERC messages: 0  Errors 0  Warnings 0
-```
+- `bash hardware/check_erc.sh`: fails on any schematic ERC error.
+- `bash hardware/check_drc.sh`: fails on any DRC error or unconnected pad.
+- BOM: `hardware/out/bom.csv`. Every MPN is tagged `VERIFY`.
+- Pick-and-place: `hardware/out/flight-controller-pos.csv`.
+- Schematic PDF: `hardware/kicad/renders/schematic.pdf`. Placement renders: `pcb-top.svg`, `pcb-bottom.svg`.
+- **Gerbers: none.** The board is not routed (see Hardware status), and Gerbers of an unrouted board would only invite a wrong order.
 
-Revision A was also ERC-clean but had a real error (a 5.5 V buck on a 2S pack) plus two datasheet-level issues (NEO-M8N VDD_USB, IMU decoupling). `hardware/DESIGN_REVIEW.md` lists every check with netlist evidence, the fixes, and the items left for a human decision. The BOM with MPNs is `hardware/out/bom.csv`, and every MPN is tagged `VERIFY` until it has been checked against a datasheet.
+CI (`.github/workflows/ci.yml`) has three jobs: desktop build and ctest, a PlatformIO compile, and ERC/DRC in the `kicad/kicad:9.0` container. The workflow has only been checked to parse as YAML. It hasn't been run on GitHub, and its DRC step will fail until the board is routed.
 
-PCB status (phase 4, 2026-12-12), report `hardware/kicad/drc.rpt`:
+## Simulation results
 
-```
-** Found 15 DRC violations **   (5 errors: starved thermals on U2 GND pads; 10 silkscreen warnings)
-** Found 78 unconnected pads **
-** Found 0 Footprint errors **
-```
+These are **desktop simulation results** from a fresh `./build/fc_sim --assert` run with a fixed random seed (`0xA5A501`). They repeat exactly from run to run on this machine. They are not flight results. The source is `sim/output/metrics.txt`.
 
-All old routing is removed, the netlist is in sync with the A.1 schematic, and both sides have a GND pour. The board is **placed but not routed**: the Freerouting autorouter needs Java 25+, which is not installed, and the rules forbid installing it outside this folder. `bash hardware/check_drc.sh` therefore exits non-zero, and that is the correct result. No Gerbers were exported, because Gerbers of an unrouted board would only invite a mistaken order. `hardware/DESIGN_REVIEW.md` § PCB lists what is left.
+Scenario (from `sim/simulate.cpp`): a 60 s closed loop with a 1 kHz plant step, 200 Hz IMU, 100 Hz control and 5 Hz GPS. IMU noise is 0.05 m/s² and 0.002 rad/s with constant biases. GPS noise is 1.2 m horizontal and 2.5 m vertical. There's one injected 100 m north outlier at t = 10 s, and GPS is removed from t = 20 s to t = 35 s. The vehicle hovers at 8 m, then flies a slow horizontal path. Plant parameters are in `sim/plant.hpp` and `VehicleConfig`; none were measured on an airframe.
 
-Check: `bash hardware/check_drc.sh` (errors and unconnected pads only; exits non-zero on any).
+| Metric (`metrics.txt` key) | Value |
+| --- | --- |
+| Fused position RMS vs truth at GPS epochs (`rms_pos_fused_at_gps_m`) | 0.955078 m |
+| Raw GPS RMS vs truth, same epochs, outlier excluded (`rms_pos_raw_gps_m`) | 3.12358 m |
+| Fused position RMS during the 15 s dropout (`rms_pos_fused_dropout_m`) | 2.35322 m |
+| Max fused position error during the dropout (`max_pos_fused_dropout_m`) | 4.35824 m |
+| Tracking RMS, truth vs waypoint, whole run (`rms_track_m`) | 1.67314 m |
+| Tracking RMS while GPS is available (`rms_track_with_gps_m`) | 1.28743 m |
+| Tracking RMS before the dropout (`rms_track_before_dropout_m`) | 1.04367 m |
+| Tracking RMS during the dropout (`rms_track_dropout_m`) | 2.49503 m |
+| Minimum altitude (`min_altitude_m`) | 5.15041 m |
+| GPS fixes accepted / rejected (`gps_accepted`, `gps_rejected`) | 223 / 1 |
+| Injected outliers rejected (`outliers_rejected`) | 1 |
 
-Renders:
+`metrics.txt` also holds a desktop predict-throughput benchmark and the wall time. Those change on every run with machine load, so they are not quoted here. They say nothing about an ESP32 loop rate anyway.
 
-- `hardware/kicad/renders/schematic.pdf`
-- `hardware/kicad/renders/pcb-top.svg`, `pcb-bottom.svg` (phase 4 placement, unrouted)
-- `hardware/kicad/renders/pcb-top.png` (stale: revision A 3D render, before the A.1 netlist)
+## Hardware status
+
+KiCad 9 project in `hardware/kicad/`. Counts are from fresh runs today:
+
+- **ERC: 0 errors, 0 warnings.**
+- **DRC: 5 errors, 10 warnings, 78 unconnected pads. `check_drc.sh` fails.**
+  - The 5 errors are `starved_thermal` on the IMU's (U2) 0.5 mm-pitch GND pads. Each fits only one of the two required thermal spokes. The fix is a short trace to a GND via during routing, not a looser rule.
+  - The 10 warnings are silkscreen (4 silk clipped by solder mask, 6 silk overlaps).
+  - The 78 unconnected pads are there because the board is **placed but not routed**. The autorouter (Freerouting) needs Java, which isn't installed, and the rules forbid installing it outside this folder.
+
+What phase 4 did fix: it synced the PCB to the A.1 schematic, cleared all 51 errors present after the netlist import (all caused by a stale bottom GND-pour fill; refilling cleared them, with no rule loosened and nothing excluded), deleted leftover old tracks, and added a top-side GND pour.
+
+[`hardware/DESIGN_REVIEW.md`](hardware/DESIGN_REVIEW.md) has the evidence. Its "Needs a human decision" lists boil down to:
+
+- **Power and protection:** confirm the TPS62160 choice against TI's datasheet, raise the ESP32 bulk cap to 22 µF, add USB ESD protection and a VBUS fuse, and consider routing the regulator's PG pin to a GPIO.
+- **Motor header pin 2 carries +3V3.** An ESC with its own BEC would back-feed it. The recommendation is to leave it unconnected. Also confirm the ESCs accept 3.3 V PWM.
+- **GPS:** a current limit on the active-antenna supply, an active vs passive antenna, the 50 Ω RF trace geometry for the real stackup, and an optional backup supply for hot starts.
+- **IMU:** check the LGA land, pin 1 and the RESV/pin-9 handling against TDK DS-000347. The part needs stencil and reflow.
+- **Parts and fab:** verify all MPNs (flash/PSRAM variant, inductor saturation current), confirm the fab's capabilities, and check the mounting holes against a real frame (they aren't symmetric).
+- **Go/no-go:** nothing is ordered until the board is routed, `check_drc.sh` exits 0, and a person has reviewed the Gerbers.
 
 ## Limitations
 
-- No board has been fabricated, assembled, or flashed. No GPIO, SPI, UART, PWM, or loop rate has been measured on hardware.
-- There are no flight logs. Covariances and PID gains are simulation parameters.
-- The PCB is not routed and DRC is not clean. See the counts above.
-- The NEO-M8N RF path is a schematic bias network, not a measured 50 Ω antenna match.
-- The IMU land is an IPC pattern checked against the datasheet outline, not a vendor stencil.
-- At rest, horizontal accelerometer bias and roll/pitch error look the same to GPS, so the filter only separates them once the vehicle manoeuvres. Gyro z bias is poorly observable for the same reason.
-- Yaw has no magnetometer or GPS-course aiding.
-- The plant ignores propeller aerodynamics and treats motor thrust as linear in command.
+- Nothing has run on hardware. No GPIO, SPI, UART, PWM or loop timing has been measured.
+- There are no flight logs. Noise densities and PID gains were set against the simulator's own noise model and plant.
+- The PCB is unrouted and DRC fails. There are no Gerbers.
+- There is no magnetometer, so yaw and the z-gyro bias drift in hover. At rest, horizontal accel bias and roll/pitch error look alike to GPS, and the filter only separates them during manoeuvres.
+- The GPS measurement noise is a fixed config value, not the receiver's reported hAcc/vAcc.
+- The plant treats thrust as linear in command and ignores propeller aerodynamics.
+- The replay format carries `flightStep` inputs only. There's no logger on the firmware side yet that writes it.
+
+## Design Q&A
+
+1. **Why an error-state EKF and not a full-state one?** The error state is small, so the linearization is accurate. Attitude error is a 3-vector, so P has no unit-norm constraint to fight. The nominal quaternion carries the large motion exactly.
+2. **What happens to P during a GPS dropout?** Only predict runs, so process noise keeps adding to P and the position and velocity variances grow every step. `testEkfDropoutCovariance` checks that the position trace grows monotonically. When GPS returns, the larger P gives a larger Kalman gain, so the first fixes pull the state back hard.
+3. **How was the gate threshold chosen?** If the filter is consistent, the squared Mahalanobis distance of a 3-D innovation is χ²(3). 16.27 is the 99.9 % point. 11.34 (99 %) rejected two good sim fixes. The sim's 100 m outlier is rejected (`outliers_rejected 1`).
+4. **How do you know the Jacobian is right?** `testEkfJacobian` perturbs each of the 15 error states by ±ε, pushes the perturbed nominal state through the real predict, takes central differences, and requires them to match the analytic F within 2e-3.
+5. **Why is replay byte-exact?** Inputs are written with `%.9g` (floats) and `%.17g` (doubles), which round-trip exactly. Replay calls the same deterministic `flightStep` on a fresh state, and outputs use the same formatter, so identical bits in give identical text out. The `replay` ctest compares the files byte for byte. Changing one input value by more than a float ulp makes them differ.
+6. **Why can't you estimate the yaw gyro bias?** With no magnetometer, yaw only couples into position through horizontal acceleration. In hover that coupling is zero, so the z-bias has no effect on any measurement.
+7. **Why Joseph form?** It is symmetric positive-definite by construction even with a suboptimal gain or float rounding. The plain (I−KH)P form isn't. The code also symmetrizes P after each step, and `testEkfCovarianceHealth` checks it stays healthy.
+8. **What does flightStep buy you?** One function holds the whole estimator-plus-controller path. The firmware and the simulator both call it, so a passing sim run tests the code that would fly, not a copy of it.
+9. **What DRC errors were fixed, and how?** After the netlist import there were 51 errors (clearance, hole clearance, solder-mask bridges) from a stale bottom GND-pour fill. Refilling the zone cleared them, with no rules relaxed. The top-side GND pour cleared 56 dangling-via warnings. The 5 starved-thermal errors left on U2 need a via fan-out during routing. 78 pads stay unconnected until the board is routed.
+10. **What real schematic error did review find that ERC missed?** Revision A fed an 8.4 V 2S pack into a 5.5 V-max buck. ERC checks connectivity, not ratings. The fix was a wide-input TPS62160 behind a Schottky diode-OR of the battery and USB.

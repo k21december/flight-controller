@@ -95,7 +95,7 @@ The warnings were fixed by turning those labels into global labels. No warning i
 5. Changed the sheet note from "TLV62569" to "TPS62160 (3-17 V in)".
 6. Added an **MPN** property to all 43 parts (all tagged `VERIFY`).
 7. Added outputs: `out/bom.csv`, `kicad/flight-controller.net` and `kicad/renders/schematic.pdf`, plus `check_erc.sh`.
-8. Added a do-not-re-run warning to `tools/build_hardware.py` and `tools/build_pcb.py`. They generated revision A, and running either again would overwrite these edits.
+8. Added a do-not-re-run warning to `tools/build_hardware.py` and `tools/build_pcb.py`. They generated revision A, and running either again would overwrite these edits. (Phase 5 removed both generators and `pcb_plan.py`; they remain in git history before the commit that removed them.)
 
 The PCB was **not** touched. U4's footprint changed and C11 is new, so phase 4 has to import the netlist and re-place the buck area.
 
@@ -188,7 +188,7 @@ KiCad clips silkscreen over exposed copper at plot time, so these don't create a
 ### Outputs from this phase
 
 - `out/flight-controller-pos.csv`: pick-and-place for 43 parts (the holes are excluded). It's valid now, since it depends on placement only.
-- `kicad/renders/pcb-top.svg`, `pcb-bottom.svg`: unrouted placement. `pcb-top.png` is stale (rev A).
+- `kicad/renders/pcb-top.svg`, `pcb-bottom.svg`: unrouted placement. (The stale rev A `pcb-top.png` was removed in phase 5.)
 - `kicad/drc.rpt`: `kicad-cli pcb drc --severity-all`.
 - `check_drc.sh`: exits non-zero on any error or unconnected pad. **It currently fails, and that's correct.**
 
