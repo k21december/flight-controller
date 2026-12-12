@@ -10,3 +10,4 @@ __pycache__/
 .vscode/
 .build/
 hardware/tools/plan.json
+hardware/tools/*.jar
