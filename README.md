@@ -54,7 +54,8 @@ Data flow, one step at a time:
 | **ICM-42688-P over MPU-6050** | SPI, a 1 kHz data path with an interrupt pin, low noise, and still in production. | MPU-6050: older, I²C only, end-of-life and often counterfeit. |
 | **u-blox NEO-M8N** | Common 3.3 V module with UART, NMEA and UBX NAV-PVT, and a navigation rate high enough for a correction step. | NEO-M9N: newer, but not checked against this footprint. |
 | **Power path (fixed in phase 3)** | 2S LiPo and USB VBUS are diode-ORed (SS14 Schottkys) into a TPS62160 wide-input buck that makes 3.3 V. Revision A used a TLV62569, a 5.5 V-max part that an 8.4 V pack would have destroyed. ERC can't catch a rating error; the datasheet review did. Details and evidence are in `hardware/DESIGN_REVIEW.md`. | Keeping the 5.5 V part and limiting the board to 1S/USB (still listed as a human decision). |
-| **2-layer board, two net classes** | It's cheap and enough for one MCU, one IMU and one GPS. GND is poured on both sides. Power nets (VBAT, VBUS, VIN_BUCK, SW, +3V3, GND) use 0.5 mm tracks and signals use 0.2 mm tracks with 0.2 mm clearance, which is above typical budget-fab minimums. | 4 layers (better RF reference, more cost). The GPS_RF 50 Ω line still needs a human to set the stackup. |
+| **2-layer board, three net classes** | It's cheap and enough for one MCU, one IMU and one GPS. GND is poured on both sides. The high-current input nets (VBAT, VBUS, VIN_BUCK, SW) use 0.5 mm tracks. +3V3 and GND use 0.3 mm, because both land on the IMU's 0.28 mm pads at a 0.5 mm pitch where 0.5 mm track can't fit, and 0.3 mm still carries about 1 A. Signals use 0.2 mm track and 0.2 mm clearance, above typical budget-fab minimums. | 4 layers (better RF reference, more cost). The GPS_RF 50 Ω line still needs a human to set the stackup. |
+| **Autoroute with Freerouting, then fix in KiCad** | `hardware/autoroute.py` exports Specctra DSN through the pcbnew Python API, runs Freerouting headless and imports the SES. It's scripted and repeatable, and the net-class widths travel into the DSN. KiCad DRC is the final judge: Freerouting reported 0 violations, but KiCad found 7 errors and 4 unconnected pads, which `hardware/post_route_fixes.py` fixes. | Hand-routing 78 connections (slow, and the 0.5 mm-pitch LGA fan-out is easy to get wrong). KiCad's built-in router has no headless autoroute. |
 | **CSV replay format with `%.9g`/`%.17g`** | Nine significant digits round-trip any IEEE float exactly, and 17 any double, so text → float gives back the same bits. That's what makes record → replay byte-exact. CSV opens in any tool. | Binary logs: exact but unreadable, with no size benefit at this scale. |
 
 ## How to run
@@ -97,9 +98,10 @@ Hardware:
 - BOM: `hardware/out/bom.csv`. Every MPN is tagged `VERIFY`.
 - Pick-and-place: `hardware/out/flight-controller-pos.csv`.
 - Schematic PDF: `hardware/kicad/renders/schematic.pdf`. Placement renders: `pcb-top.svg`, `pcb-bottom.svg`.
-- **Gerbers: none.** The board is not routed (see Hardware status), and Gerbers of an unrouted board would only invite a wrong order.
+- Gerbers and Excellon drill files (separate PTH/NPTH): `hardware/out/`. They're for review only; nothing is ordered.
+- Re-route (rewrites the board): `python3 hardware/autoroute.py`, then redo the fixes (see `hardware/DESIGN_REVIEW.md`). This needs Java 25+ and `hardware/tools/freerouting-2.6.0.jar`, which isn't committed. Download it from the Freerouting v2.6.0 GitHub release and check its SHA-256: `a2929fe37767a71d119f52ac99a1615a9aa2b0538742fa514ddafd72a7785729`.
 
-CI (`.github/workflows/ci.yml`) has three jobs: desktop build and ctest, a PlatformIO compile, and ERC/DRC in the `kicad/kicad:9.0` container. The workflow has only been checked to parse as YAML. It hasn't been run on GitHub, and its DRC step will fail until the board is routed.
+CI (`.github/workflows/ci.yml`) has three jobs: desktop build and ctest, a PlatformIO compile, and ERC/DRC in the `kicad/kicad:9.0` container. The workflow has only been checked to parse as YAML. It hasn't been run on GitHub.
 
 ## Simulation results
 
@@ -128,27 +130,27 @@ Scenario (from `sim/simulate.cpp`): a 60 s closed loop with a 1 kHz plant step, 
 KiCad 9 project in `hardware/kicad/`. Counts are from fresh runs today:
 
 - **ERC: 0 errors, 0 warnings.**
-- **DRC: 5 errors, 10 warnings, 78 unconnected pads. `check_drc.sh` fails.**
-  - The 5 errors are `starved_thermal` on the IMU's (U2) 0.5 mm-pitch GND pads. Each fits only one of the two required thermal spokes. The fix is a short trace to a GND via during routing, not a looser rule.
-  - The 10 warnings are silkscreen (4 silk clipped by solder mask, 6 silk overlaps).
-  - The 78 unconnected pads are there because the board is **placed but not routed**. The autorouter (Freerouting) needs Java, which isn't installed, and the rules forbid installing it outside this folder.
+- **DRC: 0 errors, 0 unconnected, 2 warnings. `check_drc.sh` passes.** Schematic parity is clean.
+  - The board is routed. Freerouting did the bulk of it; then KiCad DRC found 7 errors and 4 unconnected pads, all at the IMU (U2) and a few small GND pads, and those were fixed by hand through the pcbnew API with no rule loosened. `hardware/DESIGN_REVIEW.md` has the table.
+  - The 2 warnings are `lib_footprint_mismatch` on U1 and J3. pcbnew saves those footprints' keepouts as `F.Cu B.Cu` instead of the library's `*.Cu`. They're harmless.
 
-What phase 4 did fix: it synced the PCB to the A.1 schematic, cleared all 51 errors present after the netlist import (all caused by a stale bottom GND-pour fill; refilling cleared them, with no rule loosened and nothing excluded), deleted leftover old tracks, and added a top-side GND pour.
+Phase 4 synced the PCB to the A.1 schematic and cleared 51 errors caused by a stale GND fill. Phase 6 routed the board and exported Gerbers and drill files.
 
 [`hardware/DESIGN_REVIEW.md`](hardware/DESIGN_REVIEW.md) has the evidence. Its "Needs a human decision" lists boil down to:
 
 - **Power and protection:** confirm the TPS62160 choice against TI's datasheet, raise the ESP32 bulk cap to 22 µF, add USB ESD protection and a VBUS fuse, and consider routing the regulator's PG pin to a GPIO.
 - **Motor header pin 2 carries +3V3.** An ESC with its own BEC would back-feed it. The recommendation is to leave it unconnected. Also confirm the ESCs accept 3.3 V PWM.
-- **GPS:** a current limit on the active-antenna supply, an active vs passive antenna, the 50 Ω RF trace geometry for the real stackup, and an optional backup supply for hot starts.
+- **GPS:** a current limit on the active-antenna supply, an active vs passive antenna, the 50 Ω RF trace geometry for the real stackup (it's currently a 0.2 mm autorouted track), and an optional backup supply for hot starts.
+- **Routing:** accept the autorouted copper or hand-tidy it (GPS_RF, USB, the long +3V3 runs), and accept or rework the solid GND pad connections on U4, C5 and C10.
 - **IMU:** check the LGA land, pin 1 and the RESV/pin-9 handling against TDK DS-000347. The part needs stencil and reflow.
 - **Parts and fab:** verify all MPNs (flash/PSRAM variant, inductor saturation current), confirm the fab's capabilities, and check the mounting holes against a real frame (they aren't symmetric).
-- **Go/no-go:** nothing is ordered until the board is routed, `check_drc.sh` exits 0, and a person has reviewed the Gerbers.
+- **Go/no-go:** DRC is clean and Gerbers exist. Nothing is ordered until a person has reviewed the Gerbers and the items above are decided.
 
 ## Limitations
 
 - Nothing has run on hardware. No GPIO, SPI, UART, PWM or loop timing has been measured.
 - There are no flight logs. Noise densities and PID gains were set against the simulator's own noise model and plant.
-- The PCB is unrouted and DRC fails. There are no Gerbers.
+- The PCB is autorouted. DRC is clean, but nobody has reviewed the copper by eye or designed the GPS_RF line for 50 Ω.
 - There is no magnetometer, so yaw and the z-gyro bias drift in hover. At rest, horizontal accel bias and roll/pitch error look alike to GPS, and the filter only separates them during manoeuvres.
 - The GPS measurement noise is a fixed config value, not the receiver's reported hAcc/vAcc.
 - The plant treats thrust as linear in command and ignores propeller aerodynamics.
@@ -164,5 +166,5 @@ What phase 4 did fix: it synced the PCB to the A.1 schematic, cleared all 51 err
 6. **Why can't you estimate the yaw gyro bias?** With no magnetometer, yaw only couples into position through horizontal acceleration. In hover that coupling is zero, so the z-bias has no effect on any measurement.
 7. **Why Joseph form?** It is symmetric positive-definite by construction even with a suboptimal gain or float rounding. The plain (I−KH)P form isn't. The code also symmetrizes P after each step, and `testEkfCovarianceHealth` checks it stays healthy.
 8. **What does flightStep buy you?** One function holds the whole estimator-plus-controller path. The firmware and the simulator both call it, so a passing sim run tests the code that would fly, not a copy of it.
-9. **What DRC errors were fixed, and how?** After the netlist import there were 51 errors (clearance, hole clearance, solder-mask bridges) from a stale bottom GND-pour fill. Refilling the zone cleared them, with no rules relaxed. The top-side GND pour cleared 56 dangling-via warnings. The 5 starved-thermal errors left on U2 need a via fan-out during routing. 78 pads stay unconnected until the board is routed.
+9. **What DRC errors were fixed, and how?** After the netlist import there were 51 errors (clearance, hole clearance, solder-mask bridges) from a stale bottom GND-pour fill. Refilling the zone cleared them, with no rules relaxed. The top-side GND pour cleared 56 dangling-via warnings. After autorouting, KiCad found what Freerouting missed. Freerouting treated the GND pour as a plane that reaches every GND pad, but on U2's 0.5 mm pitch it can't. A 0.25 mm strap under the chip between the pad rows ties those pads to ones the pour does reach. Freerouting also necked IMU_SCK to 0.15 mm; moving a via and re-running the jog fixed that. Small GND pads where only one thermal spoke fit got a solid connection instead of a lower spoke rule.
 10. **What real schematic error did review find that ERC missed?** Revision A fed an 8.4 V 2S pack into a 5.5 V-max buck. ERC checks connectivity, not ratings. The fix was a wide-input TPS62160 behind a Schottky diode-OR of the battery and USB.
