@@ -16,3 +16,28 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
           cmake --build build -j
           ctest --test-dir build --output-on-failure
+
+  firmware:
+    # Compile only. No upload target is ever run.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+      - run: pip install platformio
+      - run: pio run -e esp32-s3-devkitc-1
+
+  hardware:
+    runs-on: ubuntu-latest
+    container: kicad/kicad:9.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: ERC
+        run: bash hardware/check_erc.sh
+      - name: DRC
+        run: bash hardware/check_drc.sh
