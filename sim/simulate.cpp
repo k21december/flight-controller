@@ -135,18 +135,134 @@ void benchEstimator(double& predict_hz, double& update_hz) {
     update_hz = static_cast<double>(m) / std::chrono::duration<double>(t3 - t2).count();
 }
 
+// Sensor CSV: one row per flightStep call. %.9g round-trips a float exactly and
+// %.17g a double, so a replay feeds flightStep bit-identical inputs.
+const char* kInputHeader =
+    "t,imu_fresh,ax,ay,az,gx,gy,gz,imu_dt,gps_valid,lat_deg,lon_deg,alt_m,"
+    "run_control,sp_n,sp_e,sp_d,vsp_n,vsp_e,vsp_d,yaw_sp,control_dt\n";
+const char* kOutputHeader =
+    "t,predicted,gps_accepted,gps_rejected,controlled,m0,m1,m2,m3,n,e,d,vn,ve,vd,roll,pitch,yaw\n";
+
+void writeInput(std::FILE* f, float t, const fc::FlightInput& in) {
+    const fc::Setpoint& sp = in.setpoint;
+    bool gps = in.gps != nullptr && in.gps->valid;
+    std::fprintf(f, "%.9g,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%d,%.17g,%.17g,%.9g,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
+                 t, in.imu_fresh ? 1 : 0, in.accel_frd.x, in.accel_frd.y, in.accel_frd.z, in.gyro_frd.x,
+                 in.gyro_frd.y, in.gyro_frd.z, in.imu_dt, gps ? 1 : 0, gps ? in.gps->lat_deg : 0.0,
+                 gps ? in.gps->lon_deg : 0.0, gps ? in.gps->alt_m : 0.f, in.run_control ? 1 : 0,
+                 sp.position_ned.x, sp.position_ned.y, sp.position_ned.z, sp.velocity_ned.x, sp.velocity_ned.y,
+                 sp.velocity_ned.z, sp.yaw_rad, in.control_dt);
+}
+
+void writeOutput(std::FILE* f, float t, const fc::FlightOutput& o) {
+    const float* m = o.command.motor;
+    std::fprintf(f, "%.9g,%d,%d,%d,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n", t,
+                 o.predicted ? 1 : 0, o.gps_accepted ? 1 : 0, o.gps_rejected ? 1 : 0, o.controlled ? 1 : 0, m[0],
+                 m[1], m[2], m[3], o.position_ned.x, o.position_ned.y, o.position_ned.z, o.velocity_ned.x,
+                 o.velocity_ned.y, o.velocity_ned.z, o.roll, o.pitch, o.yaw);
+}
+
+// Open loop: feed a sensor CSV through a fresh FlightState, write every output.
+int replay(const char* in_path, const char* out_path) {
+    std::FILE* in = std::fopen(in_path, "r");
+    if (!in) {
+        std::fprintf(stderr, "cannot open %s\n", in_path);
+        return 2;
+    }
+    std::FILE* out = std::fopen(out_path, "w");
+    if (!out) {
+        std::fprintf(stderr, "cannot write %s\n", out_path);
+        std::fclose(in);
+        return 2;
+    }
+    std::fputs(kOutputHeader, out);
+    fc::FlightState flight;
+    flight.reset();
+    char line[1024];
+    int rows = 0;
+    int lineno = 0;
+    while (std::fgets(line, sizeof(line), in)) {
+        ++lineno;
+        if (lineno == 1 && std::strncmp(line, "t,", 2) == 0) {
+            continue;
+        }
+        float t = 0.f;
+        int imu = 0, gps_valid = 0, ctl = 0;
+        fc::FlightInput fi;
+        fc::GpsFix fix;
+        int n = std::sscanf(line, "%f,%d,%f,%f,%f,%f,%f,%f,%f,%d,%lf,%lf,%f,%d,%f,%f,%f,%f,%f,%f,%f,%f", &t, &imu,
+                            &fi.accel_frd.x, &fi.accel_frd.y, &fi.accel_frd.z, &fi.gyro_frd.x, &fi.gyro_frd.y,
+                            &fi.gyro_frd.z, &fi.imu_dt, &gps_valid, &fix.lat_deg, &fix.lon_deg, &fix.alt_m, &ctl,
+                            &fi.setpoint.position_ned.x, &fi.setpoint.position_ned.y, &fi.setpoint.position_ned.z,
+                            &fi.setpoint.velocity_ned.x, &fi.setpoint.velocity_ned.y, &fi.setpoint.velocity_ned.z,
+                            &fi.setpoint.yaw_rad, &fi.control_dt);
+        if (n != 22) {
+            std::fprintf(stderr, "%s:%d: expected 22 fields, got %d\n", in_path, lineno, n);
+            std::fclose(in);
+            std::fclose(out);
+            return 2;
+        }
+        fi.imu_fresh = imu != 0;
+        fi.run_control = ctl != 0;
+        fix.valid = gps_valid != 0;
+        fi.gps = fix.valid ? &fix : nullptr;
+        writeOutput(out, t, fc::flightStep(flight, fi));
+        ++rows;
+    }
+    std::fclose(in);
+    std::fclose(out);
+    std::printf("replayed %d rows from %s into %s\n", rows, in_path, out_path);
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     bool do_assert = false;
     bool trace = false;
+    bool record = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--assert") == 0) {
             do_assert = true;
         } else if (std::strcmp(argv[i], "--trace") == 0) {
             trace = true;
+        } else if (std::strcmp(argv[i], "--record") == 0) {
+            record = true;
+        } else if (std::strcmp(argv[i], "--replay") == 0) {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "--replay needs a sensor CSV path\n");
+                return 2;
+            }
+            std::filesystem::create_directories("sim/output");
+            return replay(argv[i + 1], "sim/output/estimates_replay.csv");
+        } else {
+            std::fprintf(stderr, "usage: fc_sim [--assert] [--trace] [--record] | --replay <sensors.csv>\n");
+            return 2;
         }
     }
+    std::FILE* rec_in = nullptr;
+    std::FILE* rec_out = nullptr;
+    if (record) {
+        std::filesystem::create_directories("sim/output");
+        rec_in = std::fopen("sim/output/sensors.csv", "w");
+        rec_out = std::fopen("sim/output/estimates_live.csv", "w");
+        if (!rec_in || !rec_out) {
+            std::fprintf(stderr, "cannot open sim/output for recording\n");
+            return 2;
+        }
+        std::fputs(kInputHeader, rec_in);
+        std::fputs(kOutputHeader, rec_out);
+    }
+    // Every flightStep call goes through here so --record sees exactly what the filter saw.
+    auto step = [&](float t, fc::FlightState& fs, const fc::FlightInput& fi) {
+        fc::FlightOutput o = fc::flightStep(fs, fi);
+        // Steps with no sensor or control input do not touch FlightState, so they are not logged.
+        if (rec_in && (fi.imu_fresh || fi.gps != nullptr || fi.run_control)) {
+            writeInput(rec_in, t, fi);
+            writeOutput(rec_out, t, o);
+        }
+        return o;
+    };
 
     const fc::Lla origin(42.3398, -71.0892, 20.0);
     fc::VehicleConfig vehicle;
@@ -235,7 +351,7 @@ int main(int argc, char** argv) {
                 have_parsed = true;
             }
         }
-        fc::FlightOutput out = fc::flightStep(flight, in);
+        fc::FlightOutput out = step(t, flight, in);
         if (out.gps_initialized) {
             fc::Ned hn = fc::llaToNed(fc::Lla(parsed.lat_deg, parsed.lon_deg, parsed.alt_m), origin);
             home_ned = hn.vec();
@@ -260,7 +376,7 @@ int main(int argc, char** argv) {
             cin.setpoint.position_ned = pos_sp - home_ned;
             cin.setpoint.velocity_ned = vel_sp;
             cin.setpoint.yaw_rad = 0.f;
-            fc::FlightOutput cout = fc::flightStep(flight, cin);
+            fc::FlightOutput cout = step(t, flight, cin);
             if (cout.controlled) {
                 for (int i = 0; i < 4; ++i) {
                     command[i] = cout.command.motor[i];
@@ -322,6 +438,10 @@ int main(int argc, char** argv) {
         fc::stepPlant(plant, command, vehicle, plant_dt);
     }
     auto t_wall1 = std::chrono::steady_clock::now();
+    if (rec_in) {
+        std::fclose(rec_in);
+        std::fclose(rec_out);
+    }
     double sim_wall_s = std::chrono::duration<double>(t_wall1 - t_wall0).count();
 
     double predict_hz = 0.0;
