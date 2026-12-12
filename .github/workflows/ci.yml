@@ -34,7 +34,9 @@ jobs:
 
   hardware:
     runs-on: ubuntu-latest
-    container: kicad/kicad:9.0
+    container:
+      image: kicad/kicad:9.0
+      options: --user root  # the image defaults to a non-root user that cannot write the checkout
     steps:
       - uses: actions/checkout@v4
       - name: ERC
