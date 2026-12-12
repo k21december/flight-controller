@@ -11,3 +11,8 @@ __pycache__/
 .build/
 hardware/tools/plan.json
 hardware/tools/*.jar
+CLAUDE.md
+PLAN.md
+RECOMMENDATIONS.md
+plan.json
+BUILDLOG.md
