@@ -208,6 +208,7 @@ def main():
     }
     size, frac, std = render("../frame-revb-iso.png")
     rep["render"] = {"file": "mechanical/frame-revb-iso.png", "size": list(size), "geometry_fraction": frac}
+    rep = json.loads(json.dumps(rep), parse_float=lambda x: round(float(x), 6))  # stable across runs (last-bit FP noise)
     json.dump(rep, open("../revb-report.json", "w"), indent=1)
 
     print(f"features {nfeat}, errors {errs or 0}; arm_length {arm_var} mm; motor axis r {min(radii):.3f}-{max(radii):.3f} mm")
