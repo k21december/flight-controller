@@ -146,6 +146,10 @@ Phase 4 synced the PCB to the A.1 schematic and cleared 51 errors caused by a st
 - **Parts and fab:** verify all MPNs (flash/PSRAM variant, inductor saturation current), confirm the fab's capabilities, and check the mounting holes against a real frame (they aren't symmetric).
 - **Go/no-go:** DRC is clean and Gerbers exist. Nothing is ordered until a person has reviewed the Gerbers and the items above are decided.
 
+## Mechanical (Onshape frame)
+
+`mechanical/onshape/` builds a parametric frame Part Studio through the Onshape REST API (`build.py`, `frame.py`; keys come from `ONSHAPE_ACCESS_KEY` / `ONSHAPE_SECRET_KEY` in the environment). `python3 check.py` (run from `mechanical/onshape`) is read-only. It measures prop clearances, part volumes, the GPS mast bounds and the variables, renders `mechanical/frame-iso.png`, and writes `mechanical/check-report.md`. Bought-part masses in that report are catalogue assumptions, not weighed parts.
+
 ## Limitations
 
 - Nothing has run on hardware. No GPIO, SPI, UART, PWM or loop timing has been measured.
