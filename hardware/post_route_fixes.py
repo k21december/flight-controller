@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Silkscreen clean-up after hardware/autoroute.py, for the Rev B routing committed with it.
+"""Post-route steps after hardware/autoroute.py, for the Rev B routing committed with it.
 
-Freerouting's result passed KiCad DRC with 0 errors and 0 unconnected as-is, so no copper
-is touched here. What is left are silk_overlap / silk_over_copper warnings: reference
+Freerouting's result passed KiCad DRC with 0 errors and 0 unconnected as-is, so no track is
+changed here. This adds the GND pours (once; skipped if they exist), then clears the
+silk_overlap / silk_over_copper warnings: reference
 designators sitting on pads or on each other. A fab clips silk off pads, so those labels
 would print broken. For each flagged reference this moves it to the first clear spot
 around its footprint (0 then 90 deg, 1.0 mm then 0.8 mm text, 0.8 mm being the board's
