@@ -55,8 +55,8 @@ Data flow, one step at a time:
 | **GPS off-board on the mast (Rev B)** | A u-blox M8N-class mast module with UART, NMEA and UBX NAV-PVT, on a latching JST-GH 6-pin in Pixhawk order (+3V3, TX, RX, SCL, SDA, GND). The 36 × 36 mm board has no room for a NEO module, U.FL and a 50 Ω line, and the antenna works better up on the mast, away from motor wires and the ESP32 radio. SCL/SDA go to IO2/IO1 with pull-ups for the module's compass. | Rev A's NEO-M8N on board with a U.FL (does not fit 36 × 36). A chip-antenna GPS on board (no room, noisier spot). |
 | **30.5 × 30.5 mm M3 stack, 36 × 36 mm board, 4-in-1 ESC (Rev B)** | The standard stack pattern, so frames and 4-in-1 ESCs bolt on without adapters. One JST-SH 6-pin (GND, M1–M4, NC) replaces four 3-pin motor headers and no longer sends +3V3 to the ESC. | Rev A's 84 × 124 mm board with odd holes. Solder pads for the ESC (desolder every teardown). |
 | **Power path (fixed in phase 3)** | 2S LiPo and USB VBUS are diode-ORed (SS14 Schottkys) into a TPS62160 wide-input buck that makes 3.3 V. Revision A used a TLV62569, a 5.5 V-max part that an 8.4 V pack would have destroyed. ERC can't catch a rating error; the datasheet review did. Details and evidence are in `hardware/DESIGN_REVIEW.md`. | Keeping the 5.5 V part and limiting the board to 1S/USB (still listed as a human decision). |
-| **2-layer board, three net classes** | It's cheap, and in Rev B enough for one MCU module, one IMU and a buck with parts on both sides. GND is poured on both sides. The high-current input nets (VBAT, VBUS, VIN_BUCK, SW) use 0.5 mm tracks. +3V3 and GND use 0.3 mm, because both land on the IMU's 0.28 mm pads at a 0.5 mm pitch where 0.5 mm track can't fit, and 0.3 mm still carries about 1 A. Signals use 0.2 mm track and 0.2 mm clearance, above typical budget-fab minimums. | 4 layers (solid ground under the IMU and ESP32, more cost). Rev A needed a stackup decision for its GPS 50 Ω line; Rev B has no RF line on the board. |
-| **Autoroute with Freerouting, then fix in KiCad** | `hardware/autoroute.py` exports Specctra DSN through the pcbnew Python API, runs Freerouting headless and imports the SES. It's scripted and repeatable, and the net-class widths travel into the DSN. KiCad DRC is the final judge: Freerouting reported 0 violations, but KiCad found 7 errors and 4 unconnected pads, which `hardware/post_route_fixes.py` fixes. | Hand-routing 78 connections (slow, and the 0.5 mm-pitch LGA fan-out is easy to get wrong). KiCad's built-in router has no headless autoroute. |
+| **2-layer board, three net classes** | It's cheap, and in Rev B enough for one MCU module, one IMU and a buck with parts on both sides. GND is poured on both sides. The high-current input nets (VBAT, VBUS, VIN_BUCK, SW) target 0.5 mm tracks; where the router had to neck them to 0.2 mm (all of VIN_BUCK), 0.2 mm still carries ≈ 0.74 A against a ≈ 0.43 A worst case (IPC-2221, table in `hardware/DESIGN_REVIEW.md`). +3V3 and GND use 0.3 mm, because both land on the IMU's 0.28 mm pads at a 0.5 mm pitch where 0.5 mm track can't fit, and 0.3 mm still carries about 1 A. Signals use 0.2 mm track and 0.2 mm clearance, above typical budget-fab minimums. | 4 layers (solid ground under the IMU and ESP32, more cost). Rev A needed a stackup decision for its GPS 50 Ω line; Rev B has no RF line on the board, and Freerouting completed Rev B on 2 layers. |
+| **Autoroute with Freerouting, then fix in KiCad** | `hardware/autoroute.py` exports Specctra DSN through the pcbnew Python API, runs Freerouting headless and imports the SES. It's scripted and repeatable, and the net-class widths travel into the DSN. KiCad DRC is the final judge. For Rev B the script passes KiCad's 0.3 mm edge clearance and 0.2 mm neck width to the router, so its result passed DRC with no copper fixes; `hardware/post_route_fixes.py` only adds the GND pours and clears silkscreen. (Rev A needed 7 errors and 4 unconnected fixed by hand-written scripts.) | Hand-routing 78 connections (slow, and the 0.5 mm-pitch LGA fan-out is easy to get wrong). KiCad's built-in router has no headless autoroute. |
 | **CSV replay format with `%.9g`/`%.17g`** | Nine significant digits round-trip any IEEE float exactly, and 17 any double, so text → float gives back the same bits. That's what makes record → replay byte-exact. CSV opens in any tool. | Binary logs: exact but unreadable, with no size benefit at this scale. |
 
 ## How to run
@@ -95,13 +95,14 @@ Firmware: `pio run -e esp32-s3-devkitc-1` **only compiles**. Never run an upload
 Hardware:
 
 - `bash hardware/check_erc.sh`: fails on any schematic ERC error.
-- `bash hardware/check_drc.sh`: fails on any DRC error or unconnected pad. **Fails on Rev B until it is routed (phase 2).**
+- `bash hardware/check_drc.sh`: fails on any DRC error, unconnected item or schematic-parity issue.
+- `bash hardware/check_revb.sh`: the full Rev B gate. Layout, ERC, DRC, fab outputs newer than the PCB, Edge_Cuts Gerber ≤ 36 × 36 mm, design review states 0 errors, then `scripts/check.sh`.
 - `bash hardware/check_revb_layout.sh`: Rev B placement gate. ERC, a 36 × 36 mm outline, four M3 holes at centre ±15.25 mm, courtyards inside the outline, no GPS/RF parts on board, the JST-GH GPS connector's nets, and DRC with schematic parity (unconnected allowed). Includes a self-test that a 1 mm hole shift is caught.
 - Re-run placement: `python3 hardware/place_revb.py` (rewrites footprint positions).
 - BOM: `hardware/out/bom.csv`. Every MPN is tagged `VERIFY`.
-- Schematic PDF: `hardware/kicad/renders/schematic.pdf`. Placement renders: `pcb-top.svg`, `pcb-bottom.svg`.
-- Gerbers and drill files: none for Rev B yet (phase 2). Rev A's are in git at tag `rev-a`.
-- Re-route (rewrites the board): `python3 hardware/autoroute.py`, then redo the fixes (see `hardware/DESIGN_REVIEW.md`). This needs Java 25+ and `hardware/tools/freerouting-2.6.0.jar`, which isn't committed. Download it from the Freerouting v2.6.0 GitHub release and check its SHA-256: `a2929fe37767a71d119f52ac99a1615a9aa2b0538742fa514ddafd72a7785729`.
+- Schematic PDF: `hardware/kicad/renders/schematic.pdf`. Board renders: `pcb-top.png`, `pcb-bottom.png`.
+- Gerbers, Excellon drill (PTH/NPTH) and maps, pick-and-place: `hardware/out/`. Regenerate with `bash hardware/export_fab.sh`. Rev A's are in git at tag `rev-a`.
+- Re-route (rewrites the board): `python3 hardware/autoroute.py --passes 200`, then check DRC; `hardware/post_route_fixes.py` refuses to run on a different routing (see `hardware/DESIGN_REVIEW.md`). This needs Java 25+ and `hardware/tools/freerouting-2.6.0.jar`, which isn't committed. Download it from the Freerouting v2.6.0 GitHub release and check its SHA-256: `a2929fe37767a71d119f52ac99a1615a9aa2b0538742fa514ddafd72a7785729`.
 
 CI (`.github/workflows/ci.yml`) has three jobs: desktop build and ctest, a PlatformIO compile, and ERC/DRC in the `kicad/kicad:9.0` container. The workflow has only been checked to parse as YAML. It hasn't been run on GitHub.
 
@@ -129,16 +130,16 @@ Scenario (from `sim/simulate.cpp`): a 60 s closed loop with a 1 kHz plant step, 
 
 ## Hardware status
 
-KiCad 9 project in `hardware/kicad/`. **Rev B, phase 1 of the hardware work: schematic, outline and placement are done; the board is not routed.** Rev A (routed, 84 × 124 mm, DRC clean, Gerbers exported) is in git at tag `rev-a`.
+KiCad 9 project in `hardware/kicad/`. **Rev B: schematic, placement and routing done; Gerbers exported.** Rev A (routed, 84 × 124 mm, DRC clean, Gerbers exported) is in git at tag `rev-a`.
 
 - **ERC: 0 errors, 0 warnings.**
-- **Board:** 36.0 × 36.0 mm, 2 layers, four 3.2 mm NPTH M3 holes on the 30.5 × 30.5 mm stack pattern with a 3.5 mm copper keepout. All Rev A tracks and vias are gone.
-- **DRC (parity):** schematic parity clean, no courtyard overlaps, no parts outside the outline, no keepout/hole/edge violations. 99 unconnected items (expected until routing) and 35 silkscreen warnings. `check_revb_layout.sh` passes; `check_drc.sh` does not, because the board is unrouted.
+- **Board:** 36.0 × 36.0 mm, 2 layers, GND poured both sides, four 3.2 mm NPTH M3 holes on the 30.5 × 30.5 mm stack pattern with a 3.5 mm copper keepout. Routed by Freerouting 2.6.0 (completed at pass 24, 50 vias).
+- **DRC:** 0 errors, 0 warnings, 0 unconnected, 0 schematic-parity issues. `bash hardware/check_revb.sh` passes.
 - **Off-board:** the GPS (now on the mast, JST-GH 6-pin). **On board:** ESP32-S3-WROOM-1 (antenna at the top edge with a keepout), ICM-42688-P near the centre, TPS62160 buck, diode-OR, USB-C, JST-PH battery input, JST-SH ESC and debug connectors.
 
 [`hardware/DESIGN_REVIEW.md`](hardware/DESIGN_REVIEW.md) starts with "Rev B changes" (each choice, why, and what was rejected). Open items:
 
-- **Routing (phase 2):** route with Freerouting, get DRC to 0 errors and 0 unconnected, export Gerbers.
+- **Before any order:** the checklist at the end of the Rev B section in `hardware/DESIGN_REVIEW.md` (MPNs, IMU land, antenna keepout, JST-GH pinout against the chosen GPS, fab capabilities).
 - **Antenna:** metal standoffs in H1/H2 sit beside the ESP32 antenna; nylon would detune it less. Espressif's 15 mm edge clearance can't fit on 36 mm.
 - **ESC cable:** J4 is GND, M1–M4, NC. 4-in-1 ESC pinouts differ by vendor, so the cable must be made or checked for the actual ESC. Also confirm the ESC accepts 3.3 V PWM.
 - **IMU:** sits under the ESP32 module (heat → gyro bias drift). Check the LGA land and pin 1 against TDK DS-000347.

@@ -58,6 +58,24 @@ def place(f):
     return "hidden"
 
 edge = b.GetBoardEdgesBoundingBox(); edge.Inflate(-mm(0.3))
+
+# GND pour on both layers (Rev A had them; the Rev B placement board lost them). Freerouting
+# already tied every GND pad with tracks, so the pours add a low-impedance return path under the
+# IMU and buck rather than making connections. All pads join solid: with thermal reliefs, the
+# spokes on J1 pad 2 and the USB-C shell landed in small pour islands (3 starved_thermal errors),
+# and a 36 mm, 1 oz board has too little copper to make hand-soldering a solid joint hard.
+if not any(z.GetNetname() == "GND" for z in b.Zones()):
+    for layer in (pcbnew.F_Cu, pcbnew.B_Cu):
+        z = pcbnew.ZONE(b); z.SetLayer(layer); z.SetNet(b.FindNet("GND"))
+        z.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
+        z.SetLocalClearance(mm(0.2)); z.SetMinThickness(mm(0.2))
+        ol = z.Outline(); ol.NewOutline()
+        for x, y in ((0, 0), (36, 0), (36, 36), (0, 36)):
+            ol.Append(mm(x), mm(y))
+        b.Add(z)
+    pcbnew.ZONE_FILLER(b).Fill(b.Zones())
+    print("GND pours added on F.Cu and B.Cu")
+
 for ref in refs:
     print(ref, place(b.FindFootprintByReference(ref)))
 pcbnew.SaveBoard(PCB, b)

@@ -1,10 +1,20 @@
-# Flight controller design review: Rev B, with the Rev A → A.1 review kept below
+# Flight controller design review: Rev B (routed), with the Rev A → A.1 review kept below
 
-## Rev B changes (phase 1: schematic, outline and placement; not routed yet)
+## Rev B changes (schematic, outline, placement, routing)
 
 Date: 2026-12-13. Rev A is kept in git (tag `rev-a`, commit 90093cd). Everything below "Rev A history" further down describes Rev A and is left as the record of that review.
 
-Gate: `bash hardware/check_revb_layout.sh` runs ERC (0 errors), the board-geometry assertions in `hardware/check_revb_layout.py`, a negative self-test (a copy of the board with H1 moved 1 mm must fail), and `kicad-cli pcb drc --schematic-parity` (parity must be empty; no `courtyards_overlap`, `items_not_allowed`, `hole_clearance` or `copper_edge_clearance`). Unconnected items are expected until phase 2 routes the board. Current DRC: 0 errors of those types, 0 parity issues, 99 unconnected (unrouted), 35 silkscreen warnings (`silk_overlap`, `silk_over_copper`) to clean up with routing.
+Gate: `bash hardware/check_revb.sh` (from the repo root). It runs `check_revb_layout.sh` (ERC, board geometry, a negative self-test, DRC parity), `check_drc.sh` (fails on any DRC error, any unconnected item or any parity issue), checks that the F_Cu, B_Cu, Edge_Cuts Gerbers and PTH drill file are newer than the PCB, parses the Edge_Cuts Gerber to confirm the outline is at most 36 × 36 mm, checks this file states 0 ERC and 0 DRC errors, then runs `scripts/check.sh`.
+
+### Rev B result
+
+| Check | Tool | Errors | Warnings / other |
+| --- | --- | --- | --- |
+| ERC | `kicad-cli sch erc --severity-all` (`kicad/erc.rpt`) | **0** | 0 warnings |
+| DRC | `kicad-cli pcb drc --schematic-parity --severity-all` (`kicad/drc.rpt`) | **0** | 0 warnings, 0 unconnected, 0 parity issues |
+| Board | Edge_Cuts Gerber | — | 36.000 × 36.000 mm, 2 layers, 4 × M3 on 30.5 × 30.5 mm |
+
+Copper: 574 track/via items, 50 vias (0.8/0.4 mm Power, 0.7/0.3 mm otherwise), about 1.07 m of track (908 mm at 0.2 mm, 139 mm at 0.3 mm, 24 mm at 0.5 mm), GND pour on both layers.
 
 ### What moved off-board, and why
 
@@ -39,9 +49,9 @@ The GPS now arrives on **J3, a JST-GH 6-pin** (`Connector_JST:JST_GH_SM06B-GHS-T
 - **Connectors** at the edges with their mouths facing out: GPS (J3) and debug (J5) on the left, ESC (J4) on the right, USB-C (J2) at the bottom edge on the bottom side, battery (J1) on the right above H4.
 - Bottom-side passives are used. The board is SMD on both sides plus one THT connector (J1).
 
-### Layer count: 2
+### Layer count: 2 (confirmed by routing)
 
-Placement fits on 2 layers with parts on both sides, and the only reason Rev A had to think about 4 layers was the GPS 50 Ω RF line, which is now off-board. 4 layers would give a solid ground plane under the ESP32 and IMU, but costs noticeably more per prototype run and takes longer at budget fabs. Phase 2 will show whether routing fits; if it doesn't, that is the point to revisit.
+Freerouting completed every connection on 2 layers, and KiCad DRC agrees, so the board stays 2-layer. The only reason Rev A had to think about 4 layers was the GPS 50 Ω RF line, now off-board. 4 layers would give a solid ground plane under the ESP32 and IMU, but costs noticeably more per prototype run and takes longer at budget fabs; the GND pours on both sides (below) get part of that benefit. Rejected: 4 layers "just in case", because nothing failed on 2.
 
 ### Net classes (set before routing, in `kicad/flight-controller.kicad_pro`)
 
@@ -51,10 +61,60 @@ Placement fits on 2 layers with parts on both sides, and the only reason Rev A h
 | Supply | +3V3, GND | 0.3 / 0.2 mm |
 | Default | everything else | 0.2 / 0.2 mm |
 
-### Outputs
+### Routing (phase 2)
 
-- `kicad/renders/schematic.pdf`, `kicad/renders/pcb-top.svg`, `pcb-bottom.svg` (placement only), `out/bom.csv` (MPNs still tagged `VERIFY`; mounting holes excluded).
-- Rev A Gerbers, drill files and pick-and-place were deleted from `out/` so nobody fabs a Rev A file thinking it is Rev B. They are still in git at tag `rev-a`. Phase 2 regenerates them.
+**Method.** `python3 hardware/autoroute.py --passes 200` (pcbnew → Specctra DSN → Freerouting 2.6.0 headless → SES → pcbnew, then zone refill). Freerouting completed all 99 nets at **pass 24** (0 unrouted, 0 violations by its own check), then ran 3 optimizer passes. About 4 CPU-minutes. Rejected: hand-routing (slow and error-prone at the IMU's 0.5 mm pitch; an earlier tool-call-by-tool-call attempt burned money without finishing), and KiCad's interactive router (no headless autoroute, so not repeatable).
+
+**Router settings, and why each one.** The DSN carries net-class widths and clearances but not everything KiCad checks, so `autoroute.py` passes these explicitly. The first run had none of them; the right-hand column is what that run produced in KiCad DRC.
+
+| Setting | Why | What happened without it |
+| --- | --- | --- |
+| `router.copper_to_edge_clearance_um=310` | KiCad's board rule is 0.3 mm copper-to-edge; the DSN doesn't carry it. 10 µm margin for rounding. | 3 `copper_edge_clearance` errors (0.2675 mm). |
+| `router.automatic_neckdown=false`, `router.neck_width_um=200` | Freerouting's fallback necks tracks to 0.15 mm when it gets stuck, below the board's 0.2 mm minimum (and below what I want to ask a budget fab for). Pinning the neck to 200 µm means any neck still passes DRC. | 129 `track_width` errors (0.15 mm). |
+| `router.autorouter.stagnation_pass_limit=30` | The default gave up after ~10 passes without improvement, with 1 connection left. | Stopped at pass 18 with 1 unrouted. |
+
+Tried and rejected: **no neck-down at all.** With the 0.3 mm GND class and 0.5 mm Power class enforced everywhere, Freerouting left 15 connections open, mostly IMU (U2) GND pads, because 0.3 mm of track can't get between 0.28 mm pads on a 0.5 mm pitch. Necking to 0.2 mm near fine-pitch pads is normal practice.
+
+**Consequence: some Power-class copper is 0.2 mm, not 0.5 mm.** The router started some power connections at the neck width. Measured after routing:
+
+| Net | At 0.5 mm | At 0.2 mm | Worst-case current | 0.2 mm, 1 oz outer, +10 °C (IPC-2221) |
+| --- | --- | --- | --- | --- |
+| VIN_BUCK | 0 | 53.7 mm | ≈ 0.43 A (3.3 V × 0.5 A ESP32 TX peak ÷ 85 % ÷ 4.55 V on USB after the diode) | ≈ 0.74 A |
+| VBUS | 13.2 mm | 14.9 mm | ≤ 0.5 A (USB 2.0 port) | ≈ 0.74 A |
+| SW | 4.5 mm | 1.3 mm | ≈ 0.6 A (load + ripple) | short neck at the IC pin |
+| VBAT | 6.7 mm | 0 | — | — |
+
+So 0.2 mm carries the real current with margin, and KiCad DRC (which enforces the 0.2 mm board minimum, not the class width) is satisfied. I left it rather than scripting a widening pass. The interview answer: "the class width is the router's target, the minimum is the DRC rule; I checked the actual current against IPC-2221 for every power net that came out narrower." **Open:** a human may widen VIN_BUCK by hand in KiCad where there is room; it's cosmetic for current, but lowers the buck's input impedance.
+
+**DRC fixes after routing** (`hardware/post_route_fixes.py`, run as `python3 hardware/post_route_fixes.py <drc.json>`; it refuses to run unless the board has exactly this routing: 574 track/via items, 50 vias):
+
+| Found by KiCad DRC | Cause | Fix | Rejected |
+| --- | --- | --- | --- |
+| No GND pour (not a DRC error, a review finding) | Rev A had GND pours on both sides; the Rev B placement board lost them, so every ground return ran through 0.2–0.3 mm tracks. | Add a GND zone on F.Cu and B.Cu over the whole outline (0.2 mm clearance, 0.2 mm min width). The antenna and M3-hole rule areas keep them out of those areas. | Re-routing from scratch with the pours in place (the router would treat GND as planes and use fewer GND tracks). It would also work; it changes a DRC-clean routing for no electrical gain, since every GND pad is already tied by track. A future `autoroute.py` run will export the pours as planes automatically. |
+| 3 × `starved_thermal` (J1 pad 2, J2 shell S1 on B.Cu) after adding the pours with thermal reliefs | On THT pads near tracks the spokes landed in small pour islands; the rule wants 2 spokes to the main pour. | **Solid** pad connection for the whole pour. | Lowering the minimum spoke count (hides the problem). Per-pad overrides (more special cases to explain). Solid joints are harder to hand-solder on a big board; on 36 × 36 mm with 1 oz copper there is little copper to sink heat. Tombstoning risk on small passives: flagged for the assembler below. |
+| 35 silkscreen warnings (`silk_overlap`, `silk_over_copper`) carried over from placement | Reference designators on pads or on each other. A fab clips silk off pads, so they'd print broken. | Move each flagged reference to the first clear spot around its part (0/90°, 1.0 then 0.8 mm text; 0.8 mm is the board's min text height). 11 moved. 12 had no clear spot and are hidden on silk: C7, C11, D3, J1, J2, J5, R3, R4, R10, SW1, SW2, U2. They stay on the fab layer and in the pick-and-place file. | Shrinking text below 0.8 mm (fabs blur it). Leaving the warnings (they don't fail DRC, but they print badly). |
+
+After these: **0 errors, 0 warnings, 0 unconnected, 0 parity issues.** No DRC rule was loosened at any step.
+
+### Outputs (regenerate with `bash hardware/export_fab.sh`)
+
+- `out/flight-controller-{F_Cu.gtl, B_Cu.gbl, F_Mask.gts, B_Mask.gbs, F_Paste.gtp, B_Paste.gbp, F_Silkscreen.gto, B_Silkscreen.gbo, Edge_Cuts.gm1}`: Gerbers (`--subtract-soldermask`), plus `-job.gbrjob`.
+- `out/flight-controller-PTH.drl`, `-NPTH.drl`: Excellon drill, plated and unplated separate (the M3 holes are NPTH). `-PTH-drl_map.gbr`, `-NPTH-drl_map.gbr`: drill maps.
+- `out/flight-controller-pos.csv`: pick-and-place, both sides, mm.
+- `out/bom.csv`: grouped BOM (MPNs still tagged `VERIFY`; mounting holes excluded because they are drilled, not bought).
+- `kicad/renders/pcb-top.png`, `pcb-bottom.png` (3D render of the routed board), `schematic.pdf`.
+- The script deletes the old `out/` files first, so no Rev A file can sit beside Rev B ones. Rev A outputs are in git at tag `rev-a`.
+
+### What a human must verify before any order (nothing has been ordered or quoted)
+
+1. **MPNs:** every BOM line is tagged `VERIFY`. Check each part number, package and rating against its datasheet (TPS62160 input range, SS14 current, the 0805 caps' voltage rating and DC-bias derating at 8.4 V).
+2. **IMU land pattern:** the ICM-42688-P LGA footprint, pin 1 and the pads against TDK DS-000347. The GND pads between signal pads are now reached by necked 0.2 mm tracks; confirm in the 3D viewer.
+3. **Antenna keepout:** the ESP32 antenna keepout is clipped to ±12 mm (Espressif asks for more). H1/H2 metal standoffs sit beside it; use nylon or accept some detuning. Check the pours stop at the keepout in KiCad's 3D view.
+4. **JST-GH GPS pinout:** J3 is +3V3, GPS_TX, GPS_RX, SCL, SDA, GND (Pixhawk order). Check it against the actual mast GPS module's datasheet and cable; some modules swap TX/RX naming or need 5 V. Do the same for the 4-in-1 ESC on J4.
+5. **Fab capabilities:** 0.2 mm track / 0.2 mm space, 0.3 mm min drill, 0.7 mm min via, 0.3 mm copper-to-edge, 2 layers, 1 oz, 36 × 36 mm. These are inside typical budget-fab limits, but confirm against the chosen fab's current rules (not checked here; no quote requested).
+6. **Solid pad connections:** all GND pads join the pour solid. Tell the assembler; for reflow of 0402/0603 parts this is common, but hand rework needs more heat.
+7. **Necked power tracks:** VIN_BUCK runs at 0.2 mm (see the table above). Widen by hand if desired.
+8. **Still open from Rev A/phase 1:** ESP32 bulk cap to 22 µF, USB ESD protection and a VBUS fuse, ESC accepts 3.3 V PWM.
 
 ---
 
