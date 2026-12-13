@@ -1,4 +1,4 @@
-"""Read-only check of the existing frame Part Studio: clearances, mass, T/W, GPS mast, variables, iso render.
+"""Rev A only (bounding-box classifier); Rev B uses check_revb.py. Read-only check of the frame Part Studio: clearances, mass, T/W, GPS mast, variables, iso render.
 Run from mechanical/onshape: python3 check.py  -> ../check-report.md, ../frame-iso.png. Modifies nothing in Onshape."""
 import base64, io, json, math
 import numpy as np

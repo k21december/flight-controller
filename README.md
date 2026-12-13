@@ -2,7 +2,7 @@
 
 ## What this is, and what it is not
 
-This is a new quadcopter flight-controller design: C++17 firmware (an error-state EKF fusing GPS and IMU, plus a cascaded PID), a desktop software-in-the-loop simulator that can record and replay sensor data, and a 2-layer 36 × 36 mm KiCad board (Rev B, placed, not yet routed).
+This is a new quadcopter flight-controller design: C++17 firmware (an error-state EKF fusing GPS and IMU, plus a cascaded PID), a desktop software-in-the-loop simulator that can record and replay sensor data, and a 2-layer 36 × 36 mm KiCad board (Rev B, routed, DRC clean) and a 3-inch Onshape frame for it.
 
 It is **not** a record of a past build. Nothing here has flown, nothing has been flashed to a chip, and no board has been fabricated or ordered. Every number below comes from the desktop simulator, the unit tests or KiCad's checkers. None of it was measured on hardware.
 
@@ -148,15 +148,17 @@ KiCad 9 project in `hardware/kicad/`. **Rev B: schematic, placement and routing 
 
 ## Mechanical (Onshape frame)
 
-`mechanical/onshape/` builds a parametric frame Part Studio through the Onshape REST API (`build.py`, `frame.py`; keys come from `ONSHAPE_ACCESS_KEY` / `ONSHAPE_SECRET_KEY` in the environment). `python3 check.py` (run from `mechanical/onshape`) is read-only. It measures prop clearances, part volumes, the GPS mast bounds and the variables, renders `mechanical/frame-iso.png`, and writes `mechanical/check-report.md`. Bought-part masses in that report are catalogue assumptions, not weighed parts.
+**Rev B frame:** 150 mm wheelbase (`arm_length` 75 mm), 3-inch props, 56 × 56 mm top and 90 × 64 mm bottom carbon plates with the 30.5 × 30.5 mm M3 stack holes, a 9 × 9 mm M2 pattern for EMAX ECO Micro 1404 motors, and a GPS mast with a 30 × 30 mm pad. Onshape measures 0 feature errors, a 29.87 mm prop-to-prop gap and 11.53 mm prop-to-frame clearance. **AUW 233.6 g, T/W 4.19** with 245 gf per motor (EMAX's 2S bench figure); 117 g of that AUW is estimates. Details, the Rev A comparison and design choices are in [`mechanical/README.md`](mechanical/README.md).
 
-`mechanical/sizing-study.md` is a desk study, with no CAD changes. The only manufacturer 2S table I found for a 1404 on a 3-inch prop (EMAX ECO Micro 1404 6000KV) gives 245 gf per motor at 8 V. That puts the current frame at T/W 2.89, not 4.64, and shows `thrust_max_n = 4.2` is optimistic. The study also sizes a 30.5 mm stack frame: 150 mm wheelbase, about 238 g AUW, T/W about 4.1.
+- `bash mechanical/check_revb.sh`: read-only gate. It measures the regenerated Onshape solids, writes `mechanical/revb-report.json`, renders `mechanical/frame-revb-iso.png` and checks that `mechanical/README.md` quotes the report.
+- Rebuild: `cd mechanical/onshape && python3 build.py --reuse --rebuild` (keys from `ONSHAPE_ACCESS_KEY` / `ONSHAPE_SECRET_KEY`). Rev A is the Onshape version `Rev A` in the same document.
+- `mechanical/sizing-study.md` is the desk study that set the Rev B targets.
 
 ## Limitations
 
 - Nothing has run on hardware. No GPIO, SPI, UART, PWM or loop timing has been measured.
 - There are no flight logs. Noise densities and PID gains were set against the simulator's own noise model and plant.
-- The Rev B PCB is placed but not routed.
+- The Rev B frame is CAD only. Bought-part masses are mostly estimates, and the 245 gf thrust is a static bench figure.
 - There is no magnetometer, so yaw and the z-gyro bias drift in hover. At rest, horizontal accel bias and roll/pitch error look alike to GPS, and the filter only separates them during manoeuvres.
 - The GPS measurement noise is a fixed config value, not the receiver's reported hAcc/vAcc.
 - The plant treats thrust as linear in command and ignores propeller aerodynamics.
