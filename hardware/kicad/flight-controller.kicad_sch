@@ -5481,7 +5481,7 @@
 		(uuid "103f549c-5838-4e5c-bc68-d20c2e3b9f86")
 		(property "Reference" "U1" (at 180.34 304.72 0) (effects (font (size 1.27 1.27))))
 		(property "Value" "ESP32-S3-WROOM-1" (at 180.34 294.72 0) (effects (font (size 1.27 1.27))))
-		(property "Footprint" "RF_Module:ESP32-S3-WROOM-1" (at 180.34 299.72 0) (effects (font (size 1.27 1.27)) (hide yes)))
+		(property "Footprint" "fc:ESP32-S3-WROOM-1_EdgeAntenna" (at 180.34 299.72 0) (effects (font (size 1.27 1.27)) (hide yes)))
 		(property "Datasheet" "~" (at 180.34 299.72 0) (effects (font (size 1.27 1.27)) (hide yes)))
 		(property "MPN" "ESP32-S3-WROOM-1-N8 (VERIFY)"
 	(id 0)
@@ -6416,7 +6416,7 @@
 			)
 		)
 	)
-	(property "Footprint" "MountingHole:MountingHole_3.2mm_M3"
+	(property "Footprint" "fc:MountingHole_3.2mm_M3_Stack30.5"
 		(at 558.8 160.02 0)
 		(effects
 			(font
@@ -6469,7 +6469,7 @@
 			)
 		)
 	)
-	(property "Footprint" "MountingHole:MountingHole_3.2mm_M3"
+	(property "Footprint" "fc:MountingHole_3.2mm_M3_Stack30.5"
 		(at 571.5 160.02 0)
 		(effects
 			(font
@@ -6522,7 +6522,7 @@
 			)
 		)
 	)
-	(property "Footprint" "MountingHole:MountingHole_3.2mm_M3"
+	(property "Footprint" "fc:MountingHole_3.2mm_M3_Stack30.5"
 		(at 584.2 160.02 0)
 		(effects
 			(font
@@ -6575,7 +6575,7 @@
 			)
 		)
 	)
-	(property "Footprint" "MountingHole:MountingHole_3.2mm_M3"
+	(property "Footprint" "fc:MountingHole_3.2mm_M3_Stack30.5"
 		(at 596.9 160.02 0)
 		(effects
 			(font
@@ -8497,25 +8497,25 @@
 			(reference "H1")
 			(unit 1)
 			(value "M3")
-			(footprint "MountingHole:MountingHole_3.2mm_M3")
+			(footprint "fc:MountingHole_3.2mm_M3_Stack30.5")
 		)
 		(path "/0bafc582-47a2-4542-aaaf-7c298f73a0b3/3dd1bb0f-1b95-4310-9d7b-17e9c69e40b5"
 			(reference "H2")
 			(unit 1)
 			(value "M3")
-			(footprint "MountingHole:MountingHole_3.2mm_M3")
+			(footprint "fc:MountingHole_3.2mm_M3_Stack30.5")
 		)
 		(path "/0bafc582-47a2-4542-aaaf-7c298f73a0b3/e16dce98-0986-4fbb-834b-de2fcacd0d84"
 			(reference "H3")
 			(unit 1)
 			(value "M3")
-			(footprint "MountingHole:MountingHole_3.2mm_M3")
+			(footprint "fc:MountingHole_3.2mm_M3_Stack30.5")
 		)
 		(path "/0bafc582-47a2-4542-aaaf-7c298f73a0b3/7cd93083-da33-4099-a732-a15b202cba92"
 			(reference "H4")
 			(unit 1)
 			(value "M3")
-			(footprint "MountingHole:MountingHole_3.2mm_M3")
+			(footprint "fc:MountingHole_3.2mm_M3_Stack30.5")
 		)
 		(path "/0bafc582-47a2-4542-aaaf-7c298f73a0b3/b56819b3-6ffa-4f2d-b29e-467e6cf443f1"
 			(reference "SW1")
@@ -8540,6 +8540,12 @@
 			(unit 1)
 			(value "4.7k")
 			(footprint "Resistor_SMD:R_0603_1608Metric")
+		)
+		(path "/0bafc582-47a2-4542-aaaf-7c298f73a0b3/103f549c-5838-4e5c-bc68-d20c2e3b9f86"
+			(reference "U1")
+			(unit 1)
+			(value "ESP32-S3-WROOM-1")
+			(footprint "fc:ESP32-S3-WROOM-1_EdgeAntenna")
 		)
 )
   (sheet_instances
