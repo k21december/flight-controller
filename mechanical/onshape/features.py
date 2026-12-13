@@ -45,9 +45,11 @@ def variable(name, expr, kind="LENGTH", desc=""):
         P_str("name", name), P_qty(val, expr), P_str("description", desc)])
 
 
-def offset_plane(name, offset_expr, base=TOP):
+def offset_plane(name, offset_expr, base=TOP, below=False):
+    """below=True offsets in -normal (the offset itself must be positive)."""
     return feature("cPlane", name, [P_q("entities", q_ids(base)), P_enum("cplaneType", "CPlaneType", "OFFSET"),
-                                    P_qty("offset", offset_expr), P_qty("width", "150 mm"), P_qty("height", "150 mm")])
+                                    P_qty("offset", offset_expr), P_bool("oppositeDirection", below),
+                                    P_qty("width", "150 mm"), P_qty("height", "150 mm")])
 
 
 def extrude(name, sketch_fid, depth, op="NEW", down=False, scope=None, through=False):

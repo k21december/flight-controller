@@ -1,0 +1,782 @@
+{
+ "document": {
+  "did": "4aacbf795433f0328a62af38",
+  "wid": "439a502b0ea67452325efdfb",
+  "ps": "2beb26334d36781c8f473eeb",
+  "rev_a_version": "e936edcd4cfffb44f9b4fa46"
+ },
+ "feature_count": 50,
+ "feature_errors": {},
+ "variables": {
+  "arm_length": "75 mm",
+  "prop_d": "3 in",
+  "plate_t": "2 mm",
+  "standoff_h": "25 mm",
+  "arm_t": "4 mm",
+  "arm_w": "12 mm",
+  "mount_d": "22 mm",
+  "mount_t": "2 mm",
+  "motor_bolt": "9 mm",
+  "motor_h": "16 mm",
+  "plate_l": "56 mm",
+  "plate_w": "56 mm",
+  "bot_l": "90 mm",
+  "bot_w": "64 mm",
+  "stack_pitch": "30.5 mm",
+  "mast_h": "60 mm",
+  "gps_pad": "30 mm"
+ },
+ "arm_length_mm": 75.0,
+ "motor_axis_radius_mm": {
+  "min": 74.99998785333236,
+  "max": 74.99998785333236
+ },
+ "wheelbase_mm": 149.9999757066647,
+ "motor_mounts": [
+  {
+   "part": "Motor mount",
+   "axis_xy": [
+    53.033,
+    53.033
+   ],
+   "axis_radius": 74.99998785333236,
+   "shaft_d": 5.0,
+   "holes": [
+    {
+     "d": 2.2,
+     "x": 46.669,
+     "y": 53.033
+    },
+    {
+     "d": 2.2,
+     "x": 53.033,
+     "y": 46.669
+    },
+    {
+     "d": 2.2,
+     "x": 53.033,
+     "y": 59.397
+    },
+    {
+     "d": 2.2,
+     "x": 59.397,
+     "y": 53.033
+    }
+   ],
+   "square_side": 9.000055110942373,
+   "ok": true
+  },
+  {
+   "part": "Motor mount",
+   "axis_xy": [
+    -53.033,
+    53.033
+   ],
+   "axis_radius": 74.99998785333236,
+   "shaft_d": 5.0,
+   "holes": [
+    {
+     "d": 2.2,
+     "x": -59.397,
+     "y": 53.033
+    },
+    {
+     "d": 2.2,
+     "x": -53.033,
+     "y": 46.669
+    },
+    {
+     "d": 2.2,
+     "x": -53.033,
+     "y": 59.397
+    },
+    {
+     "d": 2.2,
+     "x": -46.669,
+     "y": 53.033
+    }
+   ],
+   "square_side": 9.000055110942373,
+   "ok": true
+  },
+  {
+   "part": "Motor mount",
+   "axis_xy": [
+    -53.033,
+    -53.033
+   ],
+   "axis_radius": 74.99998785333236,
+   "shaft_d": 5.0,
+   "holes": [
+    {
+     "d": 2.2,
+     "x": -59.397,
+     "y": -53.033
+    },
+    {
+     "d": 2.2,
+     "x": -53.033,
+     "y": -59.397
+    },
+    {
+     "d": 2.2,
+     "x": -53.033,
+     "y": -46.669
+    },
+    {
+     "d": 2.2,
+     "x": -46.669,
+     "y": -53.033
+    }
+   ],
+   "square_side": 9.000055110942373,
+   "ok": true
+  },
+  {
+   "part": "Motor mount",
+   "axis_xy": [
+    53.033,
+    -53.033
+   ],
+   "axis_radius": 74.99998785333236,
+   "shaft_d": 5.0,
+   "holes": [
+    {
+     "d": 2.2,
+     "x": 46.669,
+     "y": -53.033
+    },
+    {
+     "d": 2.2,
+     "x": 53.033,
+     "y": -59.397
+    },
+    {
+     "d": 2.2,
+     "x": 53.033,
+     "y": -46.669
+    },
+    {
+     "d": 2.2,
+     "x": 59.397,
+     "y": -53.033
+    }
+   ],
+   "square_side": 9.000055110942373,
+   "ok": true
+  },
+  {
+   "part": "Arm",
+   "axis_xy": [
+    53.033,
+    53.033
+   ],
+   "axis_radius": 74.99998785333236,
+   "shaft_d": 5.0,
+   "holes": [
+    {
+     "d": 2.2,
+     "x": 46.669,
+     "y": 53.033
+    },
+    {
+     "d": 2.2,
+     "x": 53.033,
+     "y": 46.669
+    },
+    {
+     "d": 2.2,
+     "x": 53.033,
+     "y": 59.397
+    },
+    {
+     "d": 2.2,
+     "x": 59.397,
+     "y": 53.033
+    }
+   ],
+   "square_side": 9.000055110942373,
+   "ok": true
+  },
+  {
+   "part": "Arm",
+   "axis_xy": [
+    -53.033,
+    53.033
+   ],
+   "axis_radius": 74.99998785333236,
+   "shaft_d": 5.0,
+   "holes": [
+    {
+     "d": 2.2,
+     "x": -59.397,
+     "y": 53.033
+    },
+    {
+     "d": 2.2,
+     "x": -53.033,
+     "y": 46.669
+    },
+    {
+     "d": 2.2,
+     "x": -53.033,
+     "y": 59.397
+    },
+    {
+     "d": 2.2,
+     "x": -46.669,
+     "y": 53.033
+    }
+   ],
+   "square_side": 9.000055110942373,
+   "ok": true
+  },
+  {
+   "part": "Arm",
+   "axis_xy": [
+    -53.033,
+    -53.033
+   ],
+   "axis_radius": 74.99998785333236,
+   "shaft_d": 5.0,
+   "holes": [
+    {
+     "d": 2.2,
+     "x": -59.397,
+     "y": -53.033
+    },
+    {
+     "d": 2.2,
+     "x": -53.033,
+     "y": -59.397
+    },
+    {
+     "d": 2.2,
+     "x": -53.033,
+     "y": -46.669
+    },
+    {
+     "d": 2.2,
+     "x": -46.669,
+     "y": -53.033
+    }
+   ],
+   "square_side": 9.000055110942373,
+   "ok": true
+  },
+  {
+   "part": "Arm",
+   "axis_xy": [
+    53.033,
+    -53.033
+   ],
+   "axis_radius": 74.99998785333236,
+   "shaft_d": 5.0,
+   "holes": [
+    {
+     "d": 2.2,
+     "x": 46.669,
+     "y": -53.033
+    },
+    {
+     "d": 2.2,
+     "x": 53.033,
+     "y": -59.397
+    },
+    {
+     "d": 2.2,
+     "x": 53.033,
+     "y": -46.669
+    },
+    {
+     "d": 2.2,
+     "x": 59.397,
+     "y": -53.033
+    }
+   ],
+   "square_side": 9.000055110942373,
+   "ok": true
+  }
+ ],
+ "plates": {
+  "Bottom plate": {
+   "size_xy": [
+    90.0,
+    64.0
+   ],
+   "z": [
+    0.0,
+    2.0
+   ],
+   "plan_area_mm2": 5343.320364908963,
+   "outline_xy": [
+    [
+     -45.0,
+     -20.0
+    ],
+    [
+     -33.0,
+     -32.0
+    ],
+    [
+     33.0,
+     -32.0
+    ],
+    [
+     45.0,
+     -20.0
+    ],
+    [
+     45.0,
+     20.0
+    ],
+    [
+     33.0,
+     32.0
+    ],
+    [
+     -33.0,
+     32.0
+    ],
+    [
+     -45.0,
+     20.0
+    ]
+   ],
+   "holes": [
+    {
+     "d": 3.2,
+     "x": -40.0,
+     "y": -18.0
+    },
+    {
+     "d": 3.2,
+     "x": -40.0,
+     "y": 18.0
+    },
+    {
+     "d": 3.2,
+     "x": -26.87,
+     "y": -26.87
+    },
+    {
+     "d": 3.2,
+     "x": -26.87,
+     "y": 26.87
+    },
+    {
+     "d": 3.2,
+     "x": -21.213,
+     "y": -21.213
+    },
+    {
+     "d": 3.2,
+     "x": -21.213,
+     "y": 21.213
+    },
+    {
+     "d": 3.2,
+     "x": -15.25,
+     "y": -15.25
+    },
+    {
+     "d": 3.2,
+     "x": -15.25,
+     "y": 15.25
+    },
+    {
+     "d": 3.2,
+     "x": 15.25,
+     "y": -15.25
+    },
+    {
+     "d": 3.2,
+     "x": 15.25,
+     "y": 15.25
+    },
+    {
+     "d": 3.2,
+     "x": 21.213,
+     "y": -21.213
+    },
+    {
+     "d": 3.2,
+     "x": 21.213,
+     "y": 21.213
+    },
+    {
+     "d": 3.2,
+     "x": 26.87,
+     "y": -26.87
+    },
+    {
+     "d": 3.2,
+     "x": 26.87,
+     "y": 26.87
+    },
+    {
+     "d": 3.2,
+     "x": 40.0,
+     "y": -18.0
+    },
+    {
+     "d": 3.2,
+     "x": 40.0,
+     "y": 18.0
+    }
+   ],
+   "stack_holes": [
+    {
+     "d": 3.2,
+     "x": -15.25,
+     "y": -15.25
+    },
+    {
+     "d": 3.2,
+     "x": -15.25,
+     "y": 15.25
+    },
+    {
+     "d": 3.2,
+     "x": 15.25,
+     "y": -15.25
+    },
+    {
+     "d": 3.2,
+     "x": 15.25,
+     "y": 15.25
+    }
+   ],
+   "ok": true
+  },
+  "Top plate": {
+   "size_xy": [
+    56.0,
+    56.0
+   ],
+   "z": [
+    27.000000000000004,
+    29.000000000000004
+   ],
+   "plan_area_mm2": 2695.7451368408615,
+   "outline_xy": [
+    [
+     -28.0,
+     -14.0
+    ],
+    [
+     -14.0,
+     -28.0
+    ],
+    [
+     14.0,
+     -28.0
+    ],
+    [
+     28.0,
+     -14.0
+    ],
+    [
+     28.0,
+     14.0
+    ],
+    [
+     14.0,
+     28.0
+    ],
+    [
+     -14.0,
+     28.0
+    ],
+    [
+     -28.0,
+     14.0
+    ]
+   ],
+   "holes": [
+    {
+     "d": 3.2,
+     "x": -15.25,
+     "y": -15.25
+    },
+    {
+     "d": 3.2,
+     "x": -15.25,
+     "y": 15.25
+    },
+    {
+     "d": 3.2,
+     "x": -15.0,
+     "y": -6.0
+    },
+    {
+     "d": 3.2,
+     "x": -15.0,
+     "y": 6.0
+    },
+    {
+     "d": 3.2,
+     "x": 15.25,
+     "y": -15.25
+    },
+    {
+     "d": 3.2,
+     "x": 15.25,
+     "y": 15.25
+    }
+   ],
+   "stack_holes": [
+    {
+     "d": 3.2,
+     "x": -15.25,
+     "y": -15.25
+    },
+    {
+     "d": 3.2,
+     "x": -15.25,
+     "y": 15.25
+    },
+    {
+     "d": 3.2,
+     "x": 15.25,
+     "y": -15.25
+    },
+    {
+     "d": 3.2,
+     "x": 15.25,
+     "y": 15.25
+    }
+   ],
+   "ok": true
+  }
+ },
+ "props": {
+  "diameter_mm": [
+   76.20000000000002,
+   76.20000000000002,
+   76.20000000000002,
+   76.20000000000002
+  ],
+  "min_prop_to_prop_gap_mm": 29.866017177982094,
+  "clearances": [
+   {
+    "prop_xy": [
+     53.03300858899106,
+     53.033008588991066
+    ],
+    "hub_z": 18.000000000000004,
+    "nearest_part": "Top plate",
+    "distance": 11.526570219895294,
+    "by_part": {
+     "Arm": 39.923997914841905,
+     "Bottom plate": 16.0,
+     "GPS mast": 38.98209151138039,
+     "Motor mount": 59.17032290871961,
+     "Stack column M3x25": 12.833243173810281,
+     "Top plate": 11.526570219895294,
+     "Battery tray": 18.000000000000004
+    }
+   },
+   {
+    "prop_xy": [
+     53.03300858899106,
+     -53.033008588991066
+    ],
+    "hub_z": 18.000000000000004,
+    "nearest_part": "Top plate",
+    "distance": 11.526570219895294,
+    "by_part": {
+     "Arm": 39.923997914841905,
+     "Bottom plate": 16.0,
+     "GPS mast": 38.982091511380396,
+     "Motor mount": 59.17032290871961,
+     "Stack column M3x25": 12.833243173810281,
+     "Top plate": 11.526570219895294,
+     "Battery tray": 18.000000000000004
+    }
+   },
+   {
+    "prop_xy": [
+     -53.03300858899105,
+     53.033008588991066
+    ],
+    "hub_z": 18.000000000000004,
+    "nearest_part": "Top plate",
+    "distance": 11.526570219895294,
+    "by_part": {
+     "Arm": 39.923997914841905,
+     "Bottom plate": 16.0,
+     "GPS mast": 19.044567399602386,
+     "Motor mount": 59.170322908719605,
+     "Stack column M3x25": 12.833243173810285,
+     "Top plate": 11.526570219895294,
+     "Battery tray": 18.000000000000004
+    }
+   },
+   {
+    "prop_xy": [
+     -53.03300858899105,
+     -53.033008588991066
+    ],
+    "hub_z": 18.000000000000004,
+    "nearest_part": "Top plate",
+    "distance": 11.526570219895294,
+    "by_part": {
+     "Arm": 39.923997914841905,
+     "Bottom plate": 16.0,
+     "GPS mast": 19.044567399602386,
+     "Motor mount": 59.170322908719605,
+     "Stack column M3x25": 12.833243173810285,
+     "Top plate": 11.526570219895294,
+     "Battery tray": 18.000000000000004
+    }
+   }
+  ],
+  "min_prop_to_frame_mm": 11.526570219895294,
+  "min_prop_to_frame_part": "Top plate"
+ },
+ "gps_pad": {
+  "size_xy": [
+   30.0,
+   30.0
+  ],
+  "area_mm2": 900.0,
+  "top_z": 94.0,
+  "highest_other_part_z": 29.000000000000004,
+  "above_top_plate_mm": 65.0,
+  "mast_xy": [
+   -15.0,
+   0.0
+  ]
+ },
+ "mass": {
+  "frame": [
+   {
+    "item": "Arm",
+    "qty": 4,
+    "volume_cm3": 12.673304554436884,
+    "density_g_cm3": 1.55,
+    "mass_g": 19.643622059377172,
+    "basis": "measured (Onshape volume x density)"
+   },
+   {
+    "item": "Bottom plate",
+    "qty": 1,
+    "volume_cm3": 10.686640729817922,
+    "density_g_cm3": 1.55,
+    "mass_g": 16.56429313121778,
+    "basis": "measured (Onshape volume x density)"
+   },
+   {
+    "item": "GPS mast",
+    "qty": 1,
+    "volume_cm3": 7.184134117225552,
+    "density_g_cm3": 1.27,
+    "mass_g": 9.12385032887645,
+    "basis": "measured (Onshape volume x density)"
+   },
+   {
+    "item": "Motor mount",
+    "qty": 4,
+    "volume_cm3": 2.7623395884484294,
+    "density_g_cm3": 1.21,
+    "mass_g": 3.3424309020225995,
+    "basis": "measured (Onshape volume x density)"
+   },
+   {
+    "item": "Stack column M3x25",
+    "qty": 4,
+    "volume_cm3": 1.4726215563702147,
+    "density_g_cm3": 2.7,
+    "mass_g": 3.97607820219958,
+    "basis": "measured (Onshape volume x density)"
+   },
+   {
+    "item": "Top plate",
+    "qty": 1,
+    "volume_cm3": 5.391490273681725,
+    "density_g_cm3": 1.55,
+    "mass_g": 8.356809924206674,
+    "basis": "measured (Onshape volume x density)"
+   },
+   {
+    "item": "Battery tray",
+    "qty": 1,
+    "volume_cm3": 12.027058357909668,
+    "density_g_cm3": 1.27,
+    "mass_g": 15.274364114545278,
+    "basis": "measured (Onshape volume x density)"
+   }
+  ],
+  "frame_g": 76.28144866244554,
+  "bought": [
+   {
+    "item": "Motors 4x EMAX ECO Micro 1404 6000KV",
+    "mass_g": 34.4,
+    "basis": "catalogue",
+    "source": "EMAX product page, 8.6 g without leads"
+   },
+   {
+    "item": "Motor leads 4x 100 mm 28 AWG",
+    "mass_g": 2.0,
+    "basis": "estimate",
+    "source": "copper + insulation, not on the EMAX sheet"
+   },
+   {
+    "item": "Flight controller Rev B (36x36 board, ESP32-S3 module, populated)",
+    "mass_g": 10.0,
+    "basis": "estimate",
+    "source": "not built or weighed"
+   },
+   {
+    "item": "GPS mast module (NEO-M8N + 25 mm patch)",
+    "mass_g": 12.0,
+    "basis": "estimate",
+    "source": "typical M8N mast module, no part chosen"
+   },
+   {
+    "item": "Props 4x Gemfan WinDancer 3028 3-blade",
+    "mass_g": 5.96,
+    "basis": "catalogue",
+    "source": "retailer listings, 1.49 g each"
+   },
+   {
+    "item": "4-in-1 ESC, 30.5 mm, >= 15 A per channel",
+    "mass_g": 8.0,
+    "basis": "estimate",
+    "source": "no part chosen"
+   },
+   {
+    "item": "LiPo 2S 1000 mAh, >= 45C",
+    "mass_g": 60.0,
+    "basis": "estimate",
+    "source": "listed 2S 1000 mAh packs span 44-66 g; upper-middle value"
+   },
+   {
+    "item": "Hardware: M3/M2 screws, nuts, spacers, grommets, strap, XT30, wiring",
+    "mass_g": 25.0,
+    "basis": "estimate",
+    "source": "not counted"
+   }
+  ],
+  "auw_g": 233.64144866244553,
+  "estimated_g": 117.0
+ },
+ "thrust": {
+  "per_motor_gf": 245.0,
+  "total_gf": 980.0,
+  "source": "EMAX ECO Micro 1404 6000KV, Gemfan 3028 3-blade, 8 V, 100 % throttle, static bench"
+ },
+ "tw": 4.194461237979478,
+ "tw_if_15g_heavier": 3.9414184773772107,
+ "fails": [],
+ "pass": true,
+ "render": {
+  "file": "mechanical/frame-revb-iso.png",
+  "size": [
+   1760,
+   1320
+  ],
+  "geometry_fraction": 0.19725335743801653
+ }
+}

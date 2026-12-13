@@ -1,4 +1,8 @@
-"""Build the frame document from scratch: python3 build.py [--doc DID] (stage flags below)."""
+"""Build the frame Part Studio. Run from mechanical/onshape:
+  python3 build.py --reuse --rebuild   delete every feature in doc.json's Part Studio and rebuild it from frame.py
+                                       (same document, so named versions such as 'Rev A' keep the old geometry)
+  python3 build.py --all               new document, then build
+"""
 import json, sys, urllib.parse as up
 from client import Onshape
 import frame
@@ -68,6 +72,11 @@ if __name__ == "__main__":
             print("no previous doc deleted:", e)
     st = json.load(open(STATE)) if "--reuse" in sys.argv else new_doc()
     print("document", st["did"])
-    if "--frame" in sys.argv or "--all" in sys.argv:
+    if "--rebuild" in sys.argv:
+        fx = c.get(f"/partstudios/d/{st['did']}/w/{st['wid']}/e/{st['ps']}/features")["features"]
+        for f in reversed(fx):  # last first, so nothing is left referencing a deleted feature
+            c.delete(f"/partstudios/d/{st['did']}/w/{st['wid']}/e/{st['ps']}/features/featureid/{f['featureId']}")
+        print(f"deleted {len(fx)} features")
+    if "--frame" in sys.argv or "--all" in sys.argv or "--rebuild" in sys.argv:
         build_frame(st)
         print("errors:", feature_errors(st["did"], st["wid"], st["ps"]))
