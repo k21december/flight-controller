@@ -150,6 +150,8 @@ Phase 4 synced the PCB to the A.1 schematic and cleared 51 errors caused by a st
 
 `mechanical/onshape/` builds a parametric frame Part Studio through the Onshape REST API (`build.py`, `frame.py`; keys come from `ONSHAPE_ACCESS_KEY` / `ONSHAPE_SECRET_KEY` in the environment). `python3 check.py` (run from `mechanical/onshape`) is read-only. It measures prop clearances, part volumes, the GPS mast bounds and the variables, renders `mechanical/frame-iso.png`, and writes `mechanical/check-report.md`. Bought-part masses in that report are catalogue assumptions, not weighed parts.
 
+`mechanical/sizing-study.md` is a desk study, with no CAD changes. The only manufacturer 2S table I found for a 1404 on a 3-inch prop (EMAX ECO Micro 1404 6000KV) gives 245 gf per motor at 8 V. That puts the current frame at T/W 2.89, not 4.64, and shows `thrust_max_n = 4.2` is optimistic. The study also sizes a 30.5 mm stack frame: 150 mm wheelbase, about 238 g AUW, T/W about 4.1.
+
 ## Limitations
 
 - Nothing has run on hardware. No GPIO, SPI, UART, PWM or loop timing has been measured.
