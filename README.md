@@ -2,7 +2,7 @@
 
 ## What this is, and what it is not
 
-This is a new quadcopter flight-controller design: C++17 firmware (an error-state EKF fusing GPS and IMU, plus a cascaded PID), a desktop software-in-the-loop simulator that can record and replay sensor data, and a 2-layer KiCad board.
+This is a new quadcopter flight-controller design: C++17 firmware (an error-state EKF fusing GPS and IMU, plus a cascaded PID), a desktop software-in-the-loop simulator that can record and replay sensor data, and a 2-layer 36 × 36 mm KiCad board (Rev B, placed, not yet routed).
 
 It is **not** a record of a past build. Nothing here has flown, nothing has been flashed to a chip, and no board has been fabricated or ordered. Every number below comes from the desktop simulator, the unit tests or KiCad's checkers. None of it was measured on hardware.
 
@@ -12,7 +12,7 @@ It is **not** a record of a past build. Nothing here has flown, nothing has been
 flowchart LR
   subgraph Sensors
     IMU[ICM-42688-P<br/>SPI, icm42688.cpp]
-    GPS[NEO-M8N<br/>UART, gps.cpp NMEA/UBX]
+    GPS[GPS module on mast, off-board<br/>UART via JST-GH, gps.cpp NMEA/UBX]
   end
   subgraph fc["library fc (portable C++17, no Arduino headers)"]
     GEO[geodesy.cpp<br/>LLA to local NED]
@@ -52,9 +52,10 @@ Data flow, one step at a time:
 | **X-quad mixer** | Motors 0–3 are front-right, rear-right, rear-left, front-left. Roll and pitch torques come from the ±arm lever, yaw from the reaction torque, with diagonal motors spinning the same way (`src/mixer.cpp`, `testMixer`). | A plus layout: same maths, but the common frames are X. |
 | **ESP32-S3 over RP2040** | The S3 has a single-precision FPU, native USB and several UARTs. The RP2040's Cortex-M0+ has no FPU, which would make a float 15-state filter slow. | RP2040 (no FPU). Two MCUs (more board and more firmware for no gain at this stage). |
 | **ICM-42688-P over MPU-6050** | SPI, a 1 kHz data path with an interrupt pin, low noise, and still in production. | MPU-6050: older, I²C only, end-of-life and often counterfeit. |
-| **u-blox NEO-M8N** | Common 3.3 V module with UART, NMEA and UBX NAV-PVT, and a navigation rate high enough for a correction step. | NEO-M9N: newer, but not checked against this footprint. |
+| **GPS off-board on the mast (Rev B)** | A u-blox M8N-class mast module with UART, NMEA and UBX NAV-PVT, on a latching JST-GH 6-pin in Pixhawk order (+3V3, TX, RX, SCL, SDA, GND). The 36 × 36 mm board has no room for a NEO module, U.FL and a 50 Ω line, and the antenna works better up on the mast, away from motor wires and the ESP32 radio. SCL/SDA go to IO2/IO1 with pull-ups for the module's compass. | Rev A's NEO-M8N on board with a U.FL (does not fit 36 × 36). A chip-antenna GPS on board (no room, noisier spot). |
+| **30.5 × 30.5 mm M3 stack, 36 × 36 mm board, 4-in-1 ESC (Rev B)** | The standard stack pattern, so frames and 4-in-1 ESCs bolt on without adapters. One JST-SH 6-pin (GND, M1–M4, NC) replaces four 3-pin motor headers and no longer sends +3V3 to the ESC. | Rev A's 84 × 124 mm board with odd holes. Solder pads for the ESC (desolder every teardown). |
 | **Power path (fixed in phase 3)** | 2S LiPo and USB VBUS are diode-ORed (SS14 Schottkys) into a TPS62160 wide-input buck that makes 3.3 V. Revision A used a TLV62569, a 5.5 V-max part that an 8.4 V pack would have destroyed. ERC can't catch a rating error; the datasheet review did. Details and evidence are in `hardware/DESIGN_REVIEW.md`. | Keeping the 5.5 V part and limiting the board to 1S/USB (still listed as a human decision). |
-| **2-layer board, three net classes** | It's cheap and enough for one MCU, one IMU and one GPS. GND is poured on both sides. The high-current input nets (VBAT, VBUS, VIN_BUCK, SW) use 0.5 mm tracks. +3V3 and GND use 0.3 mm, because both land on the IMU's 0.28 mm pads at a 0.5 mm pitch where 0.5 mm track can't fit, and 0.3 mm still carries about 1 A. Signals use 0.2 mm track and 0.2 mm clearance, above typical budget-fab minimums. | 4 layers (better RF reference, more cost). The GPS_RF 50 Ω line still needs a human to set the stackup. |
+| **2-layer board, three net classes** | It's cheap, and in Rev B enough for one MCU module, one IMU and a buck with parts on both sides. GND is poured on both sides. The high-current input nets (VBAT, VBUS, VIN_BUCK, SW) use 0.5 mm tracks. +3V3 and GND use 0.3 mm, because both land on the IMU's 0.28 mm pads at a 0.5 mm pitch where 0.5 mm track can't fit, and 0.3 mm still carries about 1 A. Signals use 0.2 mm track and 0.2 mm clearance, above typical budget-fab minimums. | 4 layers (solid ground under the IMU and ESP32, more cost). Rev A needed a stackup decision for its GPS 50 Ω line; Rev B has no RF line on the board. |
 | **Autoroute with Freerouting, then fix in KiCad** | `hardware/autoroute.py` exports Specctra DSN through the pcbnew Python API, runs Freerouting headless and imports the SES. It's scripted and repeatable, and the net-class widths travel into the DSN. KiCad DRC is the final judge: Freerouting reported 0 violations, but KiCad found 7 errors and 4 unconnected pads, which `hardware/post_route_fixes.py` fixes. | Hand-routing 78 connections (slow, and the 0.5 mm-pitch LGA fan-out is easy to get wrong). KiCad's built-in router has no headless autoroute. |
 | **CSV replay format with `%.9g`/`%.17g`** | Nine significant digits round-trip any IEEE float exactly, and 17 any double, so text → float gives back the same bits. That's what makes record → replay byte-exact. CSV opens in any tool. | Binary logs: exact but unreadable, with no size benefit at this scale. |
 
@@ -94,11 +95,12 @@ Firmware: `pio run -e esp32-s3-devkitc-1` **only compiles**. Never run an upload
 Hardware:
 
 - `bash hardware/check_erc.sh`: fails on any schematic ERC error.
-- `bash hardware/check_drc.sh`: fails on any DRC error or unconnected pad.
+- `bash hardware/check_drc.sh`: fails on any DRC error or unconnected pad. **Fails on Rev B until it is routed (phase 2).**
+- `bash hardware/check_revb_layout.sh`: Rev B placement gate. ERC, a 36 × 36 mm outline, four M3 holes at centre ±15.25 mm, courtyards inside the outline, no GPS/RF parts on board, the JST-GH GPS connector's nets, and DRC with schematic parity (unconnected allowed). Includes a self-test that a 1 mm hole shift is caught.
+- Re-run placement: `python3 hardware/place_revb.py` (rewrites footprint positions).
 - BOM: `hardware/out/bom.csv`. Every MPN is tagged `VERIFY`.
-- Pick-and-place: `hardware/out/flight-controller-pos.csv`.
 - Schematic PDF: `hardware/kicad/renders/schematic.pdf`. Placement renders: `pcb-top.svg`, `pcb-bottom.svg`.
-- Gerbers and Excellon drill files (separate PTH/NPTH): `hardware/out/`. They're for review only; nothing is ordered.
+- Gerbers and drill files: none for Rev B yet (phase 2). Rev A's are in git at tag `rev-a`.
 - Re-route (rewrites the board): `python3 hardware/autoroute.py`, then redo the fixes (see `hardware/DESIGN_REVIEW.md`). This needs Java 25+ and `hardware/tools/freerouting-2.6.0.jar`, which isn't committed. Download it from the Freerouting v2.6.0 GitHub release and check its SHA-256: `a2929fe37767a71d119f52ac99a1615a9aa2b0538742fa514ddafd72a7785729`.
 
 CI (`.github/workflows/ci.yml`) has three jobs: desktop build and ctest, a PlatformIO compile, and ERC/DRC in the `kicad/kicad:9.0` container. The workflow has only been checked to parse as YAML. It hasn't been run on GitHub.
@@ -127,24 +129,21 @@ Scenario (from `sim/simulate.cpp`): a 60 s closed loop with a 1 kHz plant step, 
 
 ## Hardware status
 
-KiCad 9 project in `hardware/kicad/`. Counts are from fresh runs today:
+KiCad 9 project in `hardware/kicad/`. **Rev B, phase 1 of the hardware work: schematic, outline and placement are done; the board is not routed.** Rev A (routed, 84 × 124 mm, DRC clean, Gerbers exported) is in git at tag `rev-a`.
 
 - **ERC: 0 errors, 0 warnings.**
-- **DRC: 0 errors, 0 unconnected, 2 warnings. `check_drc.sh` passes.** Schematic parity is clean.
-  - The board is routed. Freerouting did the bulk of it; then KiCad DRC found 7 errors and 4 unconnected pads, all at the IMU (U2) and a few small GND pads, and those were fixed by hand through the pcbnew API with no rule loosened. `hardware/DESIGN_REVIEW.md` has the table.
-  - The 2 warnings are `lib_footprint_mismatch` on U1 and J3. pcbnew saves those footprints' keepouts as `F.Cu B.Cu` instead of the library's `*.Cu`. They're harmless.
+- **Board:** 36.0 × 36.0 mm, 2 layers, four 3.2 mm NPTH M3 holes on the 30.5 × 30.5 mm stack pattern with a 3.5 mm copper keepout. All Rev A tracks and vias are gone.
+- **DRC (parity):** schematic parity clean, no courtyard overlaps, no parts outside the outline, no keepout/hole/edge violations. 99 unconnected items (expected until routing) and 35 silkscreen warnings. `check_revb_layout.sh` passes; `check_drc.sh` does not, because the board is unrouted.
+- **Off-board:** the GPS (now on the mast, JST-GH 6-pin). **On board:** ESP32-S3-WROOM-1 (antenna at the top edge with a keepout), ICM-42688-P near the centre, TPS62160 buck, diode-OR, USB-C, JST-PH battery input, JST-SH ESC and debug connectors.
 
-Phase 4 synced the PCB to the A.1 schematic and cleared 51 errors caused by a stale GND fill. Phase 6 routed the board and exported Gerbers and drill files.
+[`hardware/DESIGN_REVIEW.md`](hardware/DESIGN_REVIEW.md) starts with "Rev B changes" (each choice, why, and what was rejected). Open items:
 
-[`hardware/DESIGN_REVIEW.md`](hardware/DESIGN_REVIEW.md) has the evidence. Its "Needs a human decision" lists boil down to:
-
-- **Power and protection:** confirm the TPS62160 choice against TI's datasheet, raise the ESP32 bulk cap to 22 µF, add USB ESD protection and a VBUS fuse, and consider routing the regulator's PG pin to a GPIO.
-- **Motor header pin 2 carries +3V3.** An ESC with its own BEC would back-feed it. The recommendation is to leave it unconnected. Also confirm the ESCs accept 3.3 V PWM.
-- **GPS:** a current limit on the active-antenna supply, an active vs passive antenna, the 50 Ω RF trace geometry for the real stackup (it's currently a 0.2 mm autorouted track), and an optional backup supply for hot starts.
-- **Routing:** accept the autorouted copper or hand-tidy it (GPS_RF, USB, the long +3V3 runs), and accept or rework the solid GND pad connections on U4, C5 and C10.
-- **IMU:** check the LGA land, pin 1 and the RESV/pin-9 handling against TDK DS-000347. The part needs stencil and reflow.
-- **Parts and fab:** verify all MPNs (flash/PSRAM variant, inductor saturation current), confirm the fab's capabilities, and check the mounting holes against a real frame (they aren't symmetric).
-- **Go/no-go:** DRC is clean and Gerbers exist. Nothing is ordered until a person has reviewed the Gerbers and the items above are decided.
+- **Routing (phase 2):** route with Freerouting, get DRC to 0 errors and 0 unconnected, export Gerbers.
+- **Antenna:** metal standoffs in H1/H2 sit beside the ESP32 antenna; nylon would detune it less. Espressif's 15 mm edge clearance can't fit on 36 mm.
+- **ESC cable:** J4 is GND, M1–M4, NC. 4-in-1 ESC pinouts differ by vendor, so the cable must be made or checked for the actual ESC. Also confirm the ESC accepts 3.3 V PWM.
+- **IMU:** sits under the ESP32 module (heat → gyro bias drift). Check the LGA land and pin 1 against TDK DS-000347.
+- **Power and protection (from Rev A, still open):** confirm the TPS62160 against TI's datasheet, raise the ESP32 bulk cap to 22 µF, add USB ESD protection and a VBUS fuse.
+- **Parts:** every MPN in the BOM is tagged `VERIFY`. Nothing is ordered.
 
 ## Mechanical (Onshape frame)
 
@@ -156,7 +155,7 @@ Phase 4 synced the PCB to the A.1 schematic and cleared 51 errors caused by a st
 
 - Nothing has run on hardware. No GPIO, SPI, UART, PWM or loop timing has been measured.
 - There are no flight logs. Noise densities and PID gains were set against the simulator's own noise model and plant.
-- The PCB is autorouted. DRC is clean, but nobody has reviewed the copper by eye or designed the GPS_RF line for 50 Ω.
+- The Rev B PCB is placed but not routed.
 - There is no magnetometer, so yaw and the z-gyro bias drift in hover. At rest, horizontal accel bias and roll/pitch error look alike to GPS, and the filter only separates them during manoeuvres.
 - The GPS measurement noise is a fixed config value, not the receiver's reported hAcc/vAcc.
 - The plant treats thrust as linear in command and ignores propeller aerodynamics.

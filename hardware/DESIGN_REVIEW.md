@@ -1,4 +1,66 @@
-# Flight controller design review, revision A → A.1 (schematic)
+# Flight controller design review: Rev B, with the Rev A → A.1 review kept below
+
+## Rev B changes (phase 1: schematic, outline and placement; not routed yet)
+
+Date: 2026-12-13. Rev A is kept in git (tag `rev-a`, commit 90093cd). Everything below "Rev A history" further down describes Rev A and is left as the record of that review.
+
+Gate: `bash hardware/check_revb_layout.sh` runs ERC (0 errors), the board-geometry assertions in `hardware/check_revb_layout.py`, a negative self-test (a copy of the board with H1 moved 1 mm must fail), and `kicad-cli pcb drc --schematic-parity` (parity must be empty; no `courtyards_overlap`, `items_not_allowed`, `hole_clearance` or `copper_edge_clearance`). Unconnected items are expected until phase 2 routes the board. Current DRC: 0 errors of those types, 0 parity issues, 99 unconnected (unrouted), 35 silkscreen warnings (`silk_overlap`, `silk_over_copper`) to clean up with routing.
+
+### What moved off-board, and why
+
+| Removed | Why |
+| --- | --- |
+| U3 NEO-M8N, J3 U.FL, L2 (27 nH antenna bias), C8/C9/C10 and R11–R13 (GPS decoupling, straps, bias) | A NEO module (16 × 12 mm) plus U.FL and a 50 Ω line will not fit on 36 × 36 next to the ESP32 module. Off-board on the mast, the GPS antenna also sits away from the ESC, motor wires and the ESP32's own 2.4 GHz radio, which is where it receives best. And the board no longer carries an RF line, which was the main reason Rev A had an open stackup question. Rejected: a chip-antenna GPS on board (no room, and it would sit under the props' electrical noise). |
+
+The GPS now arrives on **J3, a JST-GH 6-pin** (`Connector_JST:JST_GH_SM06B-GHS-TB_1x06-1MP_P1.25mm_Horizontal`) in Pixhawk GPS order: 1 +3V3, 2 GPS_TX (module TX → MCU RX, ESP32 IO18), 3 GPS_RX (MCU TX → module RX, IO17), 4 GPS_SCL (IO2), 5 GPS_SDA (IO1), 6 GND. Why GH: it latches, so a cable running up a vibrating mast can't walk out, and off-the-shelf M8N/M10 mast modules use this exact connector and pin order. Rejected: JST-SH (no latch), soldered wires (no way to swap the GPS). IO1 and IO2 were free, so SCL/SDA are wired with 4.7 k pull-ups (R11, R12) for the compass most mast GPS modules carry; no no-connect flags were needed. Firmware: `gps_tx`/`gps_rx` are unchanged (17/18); `gps_scl = 2` and `gps_sda = 1` were added to `BoardPins` in `include/fc/config.hpp`.
+
+### Connector choices
+
+| Connector | Choice | Why | Rejected |
+| --- | --- | --- | --- |
+| Motors | **J4, JST-SH 6-pin** (1.0 mm, side entry): 1 GND, 2 M1, 3 M2, 4 M3, 5 M4, 6 NC | Four 2.54 mm 3-pin headers need about 10 × 8 mm each, which the board doesn't have. Rev B assumes a 4-in-1 ESC on the 30.5 stack, so one cable carries all four signals plus a ground reference. **No +3V3 goes to the ESC**, which closes the Rev A open item (an ESC with its own BEC could back-feed +3V3). Pin 6 is left free for ESC telemetry later. | Solder pads (every stack teardown means desoldering, no polarisation). The 8-pin Betaflight-style harness with VBAT and current sense (the FC takes its power from J1 and doesn't measure current; and 4-in-1 ESC pinouts differ by vendor anyway, so a cable has to be made or checked either way). |
+| Debug UART | **J5, JST-SH 4-pin**: 1 GND, 2 DBG_TX, 3 DBG_RX, 4 NC | Same family as J4, so one crimp tool and cable stock. It can stay plugged in while the board is on the stack. | Tag-Connect pads (needs a special cable and a clamp, and holes in an already crowded area). A 2.54 mm header (too big). |
+| Battery | J1, JST-PH 2-pin vertical, kept from Rev A | Powers only the FC (< 1 A), the motors draw from the ESC's own XT connector. | Taking VBAT through the ESC harness (see above). |
+| Buttons | SW1/SW2 changed from 6 mm THT to SMD PTS810 | The 6 mm THT switches were bigger than the space left. | — |
+| USB-C | J2, kept, moved to the bottom side with its mouth at the bottom edge | Native USB on the ESP32-S3 is how firmware gets loaded and debugged. | — |
+
+### Board outline and hole pattern
+
+- Edge.Cuts is a 36.0 × 36.0 mm square, corner at (0, 0), centre at (18, 18). Rejected: rounded corners. The M3 hole centres are only 2.75 mm from each edge, and a corner radius would bite into the hole's courtyard for no gain.
+- H1–H4 are 3.2 mm NPTH holes (`fc:MountingHole_3.2mm_M3_Stack30.5`, derived from `MountingHole_3.2mm_M3`) at (18 ± 15.25, 18 ± 15.25) mm, the standard 30.5 × 30.5 mm stack pattern, so off-the-shelf 4-in-1 ESCs and frames line up. The checker requires each within 0.05 mm.
+- Each hole carries a copper keepout of radius 3.5 mm on both layers (tracks, vias, pours). The keepout allows pads, because KiCad otherwise flags the hole's own NPTH pad as `items_not_allowed`. Instead `check_revb_layout.py` fails if any other footprint's copper pad comes within 3.5 mm of a hole centre. The keepout reaches past the board edge; that is harmless.
+- NPTH rather than plated: the stack screws don't need to be grounded, and an unplated hole can't short a pour to a metal standoff.
+
+### Placement (`hardware/place_revb.py`, scripted so it can be re-run)
+
+- **ESP32-S3-WROOM-1 (U1)** on top, antenna at the top edge. A rule-area keepout (no copper, no footprints) covers the antenna on both layers, x 6–30 mm, y 0–6.5 mm. Espressif's guideline is to put the antenna over the board edge or leave about 15 mm of clear board on each side; a 36 mm board can't, so the keepout is clipped to ±12 mm around the module centre (`fc:ESP32-S3-WROOM-1_EdgeAntenna`). **Open item:** H1 and H2 sit beside the antenna, and metal M3 standoffs there will detune it somewhat. Nylon standoffs would avoid that. The firmware does not use Wi-Fi or Bluetooth yet, so nothing flight-critical depends on the antenna today.
+- **IMU (U2)** on the bottom at (18, 19.8), 1.8 mm from the board centre, so rotation about the centre puts almost no centripetal acceleration on it. Its 100 nF and 10 µF caps sit right beside it. **Open item:** it sits under the ESP32 module, whose heat can add gyro bias drift with temperature; the EKF's bias states absorb slow drift.
+- **Buck (U4, L1, C1, C2)** on the bottom right, input cap, IC, inductor and output cap within about 8 mm, to keep the switching loop small. Feedback divider R5/R6 next to it.
+- **Connectors** at the edges with their mouths facing out: GPS (J3) and debug (J5) on the left, ESC (J4) on the right, USB-C (J2) at the bottom edge on the bottom side, battery (J1) on the right above H4.
+- Bottom-side passives are used. The board is SMD on both sides plus one THT connector (J1).
+
+### Layer count: 2
+
+Placement fits on 2 layers with parts on both sides, and the only reason Rev A had to think about 4 layers was the GPS 50 Ω RF line, which is now off-board. 4 layers would give a solid ground plane under the ESP32 and IMU, but costs noticeably more per prototype run and takes longer at budget fabs. Phase 2 will show whether routing fits; if it doesn't, that is the point to revisit.
+
+### Net classes (set before routing, in `kicad/flight-controller.kicad_pro`)
+
+| Class | Nets | Track / clearance |
+| --- | --- | --- |
+| Power | VBAT, VBUS, VIN_BUCK, SW | 0.5 / 0.2 mm |
+| Supply | +3V3, GND | 0.3 / 0.2 mm |
+| Default | everything else | 0.2 / 0.2 mm |
+
+### Outputs
+
+- `kicad/renders/schematic.pdf`, `kicad/renders/pcb-top.svg`, `pcb-bottom.svg` (placement only), `out/bom.csv` (MPNs still tagged `VERIFY`; mounting holes excluded).
+- Rev A Gerbers, drill files and pick-and-place were deleted from `out/` so nobody fabs a Rev A file thinking it is Rev B. They are still in git at tag `rev-a`. Phase 2 regenerates them.
+
+---
+
+# Rev A history
+
+## Flight controller design review, revision A → A.1 (schematic)
 
 Date: 2026-12-11. Tools: KiCad 9.0.2 `kicad-cli` and the `kicad-sch` MCP tools. Nothing was ordered, flashed or bought.
 

@@ -127,6 +127,8 @@ struct BoardPins {
     static constexpr int led = 8;
     static constexpr int uart_tx = 43;
     static constexpr int uart_rx = 44;
+    static constexpr int gps_scl = 2;  // Rev B: mast compass on the GPS JST-GH, 4.7k pull-ups on board
+    static constexpr int gps_sda = 1;
 };
 
 }  // namespace fc
